@@ -1,9 +1,11 @@
 # Python
 __pycache__/
 *.pyc
+*.pyo
 .venv/
 venv/
 *.egg-info/
+.pytest_cache/
 
 # Node
 node_modules/
@@ -12,9 +14,20 @@ frontend/dist/
 
 # Env / secrets
 .env
+*.env
 *.env.local
 secrets.json
+
+# IDE
+.idea/
+.vscode/
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Logs / temp
+*.log
+tmp/
+temp/
+
