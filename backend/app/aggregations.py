@@ -4,8 +4,8 @@
 импортируется.
 
 Изначально это был приблизительный агрегатор поверх корневого raskhod.py
-(на момент написания screens/raskhod/balance.py не был доступен). Теперь,
-когда реальный screens/raskhod/balance.py перенесён в
+(на момент написания docs/archive/legacy_desktop/screens/raskhod/balance.py не был доступен). Теперь,
+когда реальный docs/archive/legacy_desktop/screens/raskhod/balance.py перенесён в
 legacy/raskhod_v2.py, роутеры (app/routers/inspection.py,
 app/routers/raskhod.py) используют настоящие
 raskhod_v2.compute_sortiment_totals_multi/compute_sortiment_limit_fakt_totals

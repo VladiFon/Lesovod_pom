@@ -103,7 +103,7 @@ frontend/src/
 |---|---|
 | 4 карточки-метрики (делянки/выполнено/заготовлено/очередь ИИ), тревожный вид карточки очереди ИИ | `GET /api/dashboard/summary` → `metrics` |
 | Таблица "Активные делянки" (последние 5 неархивных, `_load_plots_table`) | `summary.plots` |
-| Лента "ИИ-аналитика": перерубы (топ-3) → отчёты в очереди → последние акты → "критичных событий нет" (`_refresh_ai_insights`) | `summary.insights`, тот же порядок и та же арифметика (через `compute_items_totals`/`get_delyanka_items` из `screens/raskhod/balance.py`) |
+| Лента "ИИ-аналитика": перерубы (топ-3) → отчёты в очереди → последние акты → "критичных событий нет" (`_refresh_ai_insights`) | `summary.insights`, тот же порядок и та же арифметика (через `compute_items_totals`/`get_delyanka_items` из `docs/archive/legacy_desktop/screens/raskhod/balance.py`) |
 | График "Обзор заготовки" за 6 месяцев + диалог "✏️ Задать план на месяц" (`styled_get_item`/`styled_get_double`) | `summary.chart` и `POST /api/dashboard/harvest-plan`, диалог — `Modal` + `<select>` + `TextField` |
 | Карточка "Погода в лесу": температура/влажность/ветер/класс пожарной опасности, кнопка "🔄" (`WeatherWorker`, Open-Meteo) | `summary.weather` и `POST /api/dashboard/weather/refresh` — тот же URL и та же формула класса пожарной опасности (`_compute_fire_danger`) |
 
@@ -129,9 +129,9 @@ frontend/src/
 ## Важно: техдолг, обнаруженный при переносе (не блокирует экран, но стоит знать)
 
 `compute_items_totals`/`get_delyanka_items` (нужны для перерубов в
-ИИ-ленте) лежат в `screens/raskhod/balance.py`, а
+ИИ-ленте) лежат в `docs/archive/legacy_desktop/screens/raskhod/balance.py`, а
 `_compute_fire_danger`/`_wind_direction_to_text` — в
-`screens/dashboard/helpers.py`. Сама логика в этих функциях Qt не
+`docs/archive/legacy_desktop/screens/dashboard/helpers.py`. Сама логика в этих функциях Qt не
 использует, но оба файла импортируют `PySide6.QtWidgets` в шапке — это
 ровно тот случай, о котором предупреждал Этап 0 аудита ("если есть
 импорты PySide6 — вынести Qt-специфичные куски наружу"), сделано
@@ -143,7 +143,7 @@ frontend/src/
 заработает и так, но это хрупко и не переедет на "чистый" сервер.
 Правильное решение — вынести эти функции в новый Qt-свободный модуль
 (например, `raskhod_calc.py`), на который будут ссылаться и
-`screens/raskhod/balance.py` (Qt-экран), и backend.
+`docs/archive/legacy_desktop/screens/raskhod/balance.py` (Qt-экран), и backend.
 
 ## Как проверить
 

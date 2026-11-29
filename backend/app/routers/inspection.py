@@ -8,7 +8,7 @@ STANDARD_CHECKLIST_ITEMS — перенесён из screens/inspection/screen.p
 
 compute_sortiment_totals_multi/compute_sortiment_limit_fakt_totals теперь
 берутся из legacy/raskhod_v2.py (настоящие функции из вашего
-screens/raskhod/balance.py) — раньше здесь стояло приблизительное
+docs/archive/legacy_desktop/screens/raskhod/balance.py) — раньше здесь стояло приблизительное
 переизобретение той же формы в app/aggregations.py (см. docstring этого
 файла — оставлен как есть на случай отката, но больше нигде не
 импортируется)."""

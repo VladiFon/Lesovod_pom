@@ -553,7 +553,7 @@ def delete_document(conn, document_id):
 
 
 # --------------------------------------------------------------------------- #
-#   Пункт 1.4 TODO_DOMIGRACII.md — «Архивировать» в панели документов.
+#   Пункт 1.4 docs/archive/TODO_DOMIGRACII.md — «Архивировать» в панели документов.
 #   Решение по продукту: архивация = статус документа становится 'архив'
 #   (уже был готовый пресет под него в StatusBadge.jsx) + физический перенос
 #   файла в DOCUMENTS_ARCHIVE_DIR. И то и другое — как и обычное удаление,
@@ -1881,7 +1881,7 @@ PERMISSIONS = {
     "documents.view": ("admin", "lesovod", "viewer"),
     "documents.generate": ("admin", "lesovod"),
     "documents.delete": ("admin", "lesovod"),
-    # Пункт 1.4 TODO_DOMIGRACII.md — те же роли, что и на удаление: архивация
+    # Пункт 1.4 docs/archive/TODO_DOMIGRACII.md — те же роли, что и на удаление: архивация
     # тоже необратимо трогает файл на диске (переносит его), а не просто
     # публичный просмотр.
     "documents.archive": ("admin", "lesovod"),

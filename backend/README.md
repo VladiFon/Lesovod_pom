@@ -20,9 +20,9 @@ backend/
 │   ├── spravka_template_fill.py     # НОВЫЙ — точечное заполнение ячеек spravka_shablon.docx
 │   ├── osvidetelstvovanie_generator.py  # ИЗМЕНЁН — координаты ячеек под новый официальный
 │   │                                 #   бланк akt_osvidetelstvovaniya_shablon.docx
-│   ├── raskhod.py                   # ВАША КОПИЯ — как есть, не менялась (использует telegram_bot.py)
+│   ├── raskhod.py                   # Унаследованный файл (legacy). Для веб-backend использовать raskhod_v2.py
 │   ├── raskhod_v2.py                 # НОВЫЙ — единый источник истины, см. "Второй этап" ниже
-│   ├── secrets_store.py              # НОВЫЙ — секреты (Gemini/OpenRouter/Telegram), см. "Второй этап" ниже
+│   ├── secrets_store.py              # Секреты (Gemini/OpenRouter), см. раздел ниже
 │   ├── taksatsia_parser.py          # ВАША КОПИЯ — как есть, не менялась
 │   ├── mdo_parser.py                # ВАША КОПИЯ — как есть, не менялась
 │   ├── forest_map.py                # ВАША КОПИЯ — как есть, не менялась
@@ -101,7 +101,7 @@ backend/
 
 - `legacy/raskhod_v2.py` — НОВЫЙ файл, точная построчная выгрузка (через
   `sed` по диапазону строк, без единого ручного изменения символа) чистой
-  логики из вашего `screens/raskhod/balance.py` + `egais.py` + `export.py`
+  логики из бывшего desktop-модуля `screens/raskhod/*` (архив: `docs/archive/legacy_desktop/screens/raskhod/`)
   (у всех трёх — общая продублированная шапка с мёртвыми
   `PySide6`/`from screens.plots import PlotsScreen` импортами, которые НЕ
   используются ни в одной функции — проверено `grep`; их отсутствие не

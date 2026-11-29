@@ -7,7 +7,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 STORAGE_DIR = Path(os.environ.get("LESOVOD_STORAGE_DIR") or (BACKEND_DIR / "storage"))
 DOCUMENTS_DIR = STORAGE_DIR / "documents"
 UPLOADS_DIR = STORAGE_DIR / "uploads"
-# Пункт 1.4 TODO_DOMIGRACII.md — «Архивировать» физически переносит файл
+# Пункт 1.4 docs/archive/TODO_DOMIGRACII.md — «Архивировать» физически переносит файл
 # сюда (плюс статус документа меняется на 'архив', см. webext.py). Отдельная
 # подпапка, а не просто пометка в БД, чтобы архив было видно и на диске —
 # так же, как в исходном решении по продукту (перенос файла + статус).
