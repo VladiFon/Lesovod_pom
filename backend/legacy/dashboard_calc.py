@@ -3,7 +3,7 @@
 (TODO п.1.6, Блок 5 PLAN_DORABOTKI): перевод направления ветра в текст и
 оценка класса пожарной опасности по температуре/влажности.
 
-Источник — screens/dashboard/helpers.py в десктопном проекте
+Источник — docs/archive/legacy_desktop/screens/dashboard/helpers.py в десктопном проекте
 (_wind_direction_to_text/_compute_fire_danger). Тот файл сам по себе давно
 не тянет PySide6 (см. его докстринг — тоже вычищен в рамках этого же
 пункта TODO), но живёт в отдельном дереве десктоп-приложения, которое не
@@ -36,7 +36,7 @@ def _compute_fire_danger(temperature, humidity):
     """Оценивает класс пожарной опасности (1-5) по температуре (°C) и
     относительной влажности (%) — та же упрощённая эвристика, что и в
     десктопной версии (см. docstring оригинала в
-    screens/dashboard/helpers.py)."""
+    docs/archive/legacy_desktop/screens/dashboard/helpers.py)."""
     if temperature is None or humidity is None:
         return 1, "Малая пожароопасность"
     try:

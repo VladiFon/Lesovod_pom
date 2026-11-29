@@ -73,9 +73,9 @@
   расширений из `PREVIEWABLE_EXTENSIONS`), модальное окно с `<iframe>` и
   индикатором загрузки на время первой конвертации
 
-### 1.6. `PySide6` в шапке `dashboard.py` / `screens/raskhod/balance.py`
+### 1.6. `PySide6` в шапке `dashboard.py` / `docs/archive/legacy_desktop/screens/raskhod/balance.py`
 - **Статус: ✅ сделано**
-- Из `screens/dashboard/helpers.py` и `screens/raskhod/balance.py`
+- Из `docs/archive/legacy_desktop/screens/dashboard/helpers.py` и `docs/archive/legacy_desktop/screens/raskhod/balance.py`
   (десктопный код) убран задублированный при автоматическом разбиении
   заголовок импортов (`PySide6.*` и прочее), который сами файлы не
   использовали — обе функции (`_wind_direction_to_text`/

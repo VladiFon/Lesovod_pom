@@ -29,7 +29,7 @@ from app.paths import DOCUMENTS_DIR, DOCUMENTS_ARCHIVE_DIR, PREVIEW_CACHE_DIR
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 # Документ считается доступным для скачивания и в готовом, и в
-# заархивированном состоянии (пункт 1.4 TODO_DOMIGRACII.md) — архивация не
+# заархивированном состоянии (пункт 1.4 docs/archive/TODO_DOMIGRACII.md) — архивация не
 # должна прятать файл от того, кто уже знает, где его искать.
 DOWNLOADABLE_STATUSES = {"готов", "архив"}
 
@@ -161,7 +161,7 @@ def _archive_target_path(doc: dict) -> str:
 @router.post("/{document_id}/archive")
 def archive_document(document_id: int, user=Depends(require_permission("documents.archive")),
                       conn=Depends(get_conn)):
-    """Пункт 1.4 TODO_DOMIGRACII.md: статус -> 'архив' + перенос файла в
+    """Пункт 1.4 docs/archive/TODO_DOMIGRACII.md: статус -> 'архив' + перенос файла в
     DOCUMENTS_ARCHIVE_DIR. Разрешено только для уже готовых документов."""
     doc = webext.get_document(conn, document_id)
     if doc is None:

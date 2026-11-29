@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Роутер "Учёт заготовки / Книга расхода леса" (screens/raskhod/, экран
+"""Роутер "Учёт заготовки / Книга расхода леса" (бывшего desktop-экрана расхода (архив: docs/archive/legacy_desktop/screens/raskhod/), экран
 RaskhodScreen) — оборачивает legacy/raskhod_v2.py, объединённый и
 верифицированный единый источник истины (см. AUDIT.md, раздел 1: старый
-корневой raskhod.py и screens/raskhod/{balance,egais,export}.py дублировали
+корневой raskhod.py и бывшие screens/raskhod/{balance,egais,export}.py (архив в docs/archive/legacy_desktop/) дублировали
 друг друга; raskhod_v2.py — точная построчная выгрузка более полной
-screens/raskhod/-версии, без единого изменения логики, см. докстринг
+архивные desktop-версии, без единого изменения логики, см. докстринг
 raskhod_v2.py). Старый корневой raskhod.py оставлен нетронутым — им
 по-прежнему пользуется telegram_bot.py."""
 import shutil

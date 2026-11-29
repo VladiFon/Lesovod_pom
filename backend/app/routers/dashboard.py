@@ -4,7 +4,7 @@
 app/routers/dashboard.py — backend для экрана "Дашборд" (Этап 4, второй
 переписанный экран после "Настроек").
 
-Референс функциональности: screens/dashboard/screen.py + helpers.py +
+Референс функциональности: бывшего desktop dashboard (архив: docs/archive/legacy_desktop/screens/dashboard/) +
 widgets.py + weather_worker.py (десктоп). По требованию Этапа 1 (п.2)
 логика НЕ переписывается — только оборачивается: те же SQL-запросы, та
 же арифметика перерубов/плана-факта/пожарной опасности, что и в
@@ -48,8 +48,8 @@ PySide6-версии, просто вызываются из HTTP-эндпоин
 2. compute_items_totals/get_delyanka_items/_fmt_m3 (для расчёта перерубов
    в ленте "ИИ-аналитика") и _compute_fire_danger/_wind_direction_to_text
    (для карточки погоды) — TODO п.1.6 (Блок 5 PLAN_DORABOTKI): раньше
-   импортировались напрямую из десктопных screens/raskhod/balance.py и
-   screens/dashboard/helpers.py в try/except ImportError с продублированным
+   импортировались напрямую из десктопных docs/archive/legacy_desktop/screens/raskhod/balance.py и
+   docs/archive/legacy_desktop/screens/dashboard/helpers.py в try/except ImportError с продублированным
    вручную кодом-заглушкой на случай отсутствия PySide6/screens/ на
    сервере. Теперь оба файла-источника сами вычищены от Qt-зависимостей
    (см. их докстринги), а backend использует свои собственные Qt-свободные
@@ -91,7 +91,7 @@ import brigada
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
-# Те же координаты по умолчанию, что в screens/dashboard/screen.py
+# Те же координаты по умолчанию, что в docs/archive/legacy_desktop/screens/dashboard/screen.py
 # (Беларусь/Оршанский регион) — вынести в /api/settings при появлении
 # индивидуальных координат для конкретного лесничества.
 DEFAULT_LATITUDE = 54.5

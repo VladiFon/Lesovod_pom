@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Единый источник истины для "Учёта заготовки / Книги расхода леса" —
-СЛИЯНИЕ screens/raskhod/balance.py + screens/raskhod/egais.py +
+СЛИЯНИЕ бывших desktop-модулей screens/raskhod/{balance,egais,export}.py (архив: docs/archive/legacy_desktop/screens/raskhod/) +
 screens/raskhod/export.py (см. AUDIT.md, раздел 1, примечание про
 дублирование: "стоит явно проверить, какой из двух источников считать
 единственно верным... вероятно, версия в screens/raskhod/, судя по более
