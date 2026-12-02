@@ -2,7 +2,7 @@
 """
 Generate Report Bot - Auto-generate forestry reports
 """
-from base_bot import BaseBot, _now
+from app.bots.base_bot import BaseBot, _now
 from typing import Dict, Any
 from datetime import datetime
 from pathlib import Path
