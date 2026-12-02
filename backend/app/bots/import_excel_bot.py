@@ -18,7 +18,7 @@ except ImportError:
     print("⚠️ openpyxl not installed. Install with: pip install openpyxl")
     sys.exit(1)
 
-from base_bot import BaseBot
+from app.bots.base_bot import BaseBot
 
 
 class ImportExcelBot(BaseBot):
