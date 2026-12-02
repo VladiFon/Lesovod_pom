@@ -25,8 +25,8 @@ import logging
 from datetime import timezone
 from typing import Callable, Optional
 
-from base_bot import _now
-from scheduler import BotRegistry, TaskDatabase, BotExecutor
+from app.bots.base_bot import _now
+from app.bots.scheduler import BotRegistry, TaskDatabase, BotExecutor
 
 logger = logging.getLogger(__name__)
 
