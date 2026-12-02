@@ -2,7 +2,7 @@
 """
 Export Documents Bot - Export Lesovod data to various formats
 """
-from base_bot import BaseBot, _now
+from app.bots.base_bot import BaseBot, _now
 from typing import Dict, Any, List
 from datetime import datetime
 from pathlib import Path
