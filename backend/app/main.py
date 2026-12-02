@@ -65,6 +65,7 @@ from app.routers import (
     work_plan,
     zhdet,
     lk_proekty,
+    automation_router,
 )
 
 app = FastAPI(
@@ -106,6 +107,13 @@ def on_startup():
     threading.Thread(target=_warm_map_cache, daemon=True).start()
     # Оповещения: освоение 90/100/110 % и сроки (app/signaly.py).
     signaly.zapustit_fon(get_connection)
+    # Автоматические боты по расписанию (app/bot_scheduler_fon.py).
+    try:
+        from app import bot_scheduler_fon
+        bot_scheduler_fon.zapustit_fon(get_connection)
+    except Exception:  # noqa: BLE001 — боты не обязательны для старта API
+        import logging
+        logging.getLogger(__name__).exception("Не удалось запустить планировщик ботов")
 
 
 @app.get("/api/health")
@@ -158,3 +166,4 @@ app.include_router(tehnika.router)
 app.include_router(hvorost.router)
 app.include_router(igra_bot.router)
 app.include_router(lk_proekty.router)
+app.include_router(automation_router.router)
