@@ -42,6 +42,7 @@ import Geroi from "./pages/Geroi.jsx";
 import Chellendzhi from "./pages/Chellendzhi.jsx";
 import Pochta from "./pages/Pochta.jsx";
 import BotManagement from "./pages/BotManagement.jsx";
+import ProektyLk from "./pages/ProektyLk.jsx";
 import { UserProvider } from "./auth.jsx";
 import { ALIASES, applyHash, openScreen, readHash, resolveScreen, setScreenOpener, syncHash } from "./nav.js";
 import { ToastProvider } from "./components/Toast.jsx";
@@ -98,6 +99,7 @@ const InspectionIgra = makeMergedScreen("inspection", [
 // участков второй вкладкой.
 const LesokulturyIgra = makeMergedScreen("forestry", [
   { key: "ogorod", label: "🌱 Огород уходов", Page: UhodyIgra },
+  { key: "proekty", label: "📐 Проекты", Page: ProektyLk },
   { key: "uchastki", label: "Участки", Page: Lesokultury },
 ]);
 // Игровой вид «Делянок» (03.11.2026): «Путь делянки» + обычный список.
