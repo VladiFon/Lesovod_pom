@@ -64,6 +64,7 @@ from app.routers import (
     uhody,
     work_plan,
     zhdet,
+    lk_proekty,
 )
 
 app = FastAPI(
@@ -156,3 +157,4 @@ app.include_router(smena.web_router)
 app.include_router(tehnika.router)
 app.include_router(hvorost.router)
 app.include_router(igra_bot.router)
+app.include_router(lk_proekty.router)
