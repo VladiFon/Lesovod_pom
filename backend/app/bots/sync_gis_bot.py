@@ -13,7 +13,7 @@ from typing import Dict, Any, List, Tuple
 from datetime import datetime
 import os
 
-from base_bot import BaseBot, _now
+from app.bots.base_bot import BaseBot, _now
 
 try:
     import requests
