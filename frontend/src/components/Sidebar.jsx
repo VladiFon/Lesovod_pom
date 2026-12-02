@@ -24,7 +24,7 @@ export const NAV_GROUPS = [
       ["chellendzhi", "🔥 Челленджи"],
     ],
   },
-  { title: "прочее", items: [["archive", "Архив"], ["korzina", "Корзина"], ["settings", "Настройки"]] },
+  { title: "прочее", items: [["archive", "Архив"], ["korzina", "Корзина"], ["settings", "Настройки"], ["bots", "🤖 Боты"]] },
 ];
 
 // Пункты меню, которые видны не всем ролям (права — из /api/auth/me).

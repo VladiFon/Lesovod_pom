@@ -41,6 +41,7 @@ import PutDelyanki from "./pages/PutDelyanki.jsx";
 import Geroi from "./pages/Geroi.jsx";
 import Chellendzhi from "./pages/Chellendzhi.jsx";
 import Pochta from "./pages/Pochta.jsx";
+import BotManagement from "./pages/BotManagement.jsx";
 import { UserProvider } from "./auth.jsx";
 import { ALIASES, applyHash, openScreen, readHash, resolveScreen, setScreenOpener, syncHash } from "./nav.js";
 import { ToastProvider } from "./components/Toast.jsx";
@@ -168,6 +169,7 @@ const READY_SCREENS = {
   chellendzhi: { title: "🔥 Челленджи", subtitle: "Общие цели на всю команду: одна шкала, в конце звание", Page: Chellendzhi },
   reyting: { title: "🏆 Рейтинг", subtitle: "Кто впереди: очки за дни, кубы, задачи и трелёвку; битва звеньев", Page: Reyting },
   settings: { title: "Настройки", subtitle: "Ключи доступа и данные лесничего — общие для всех", Page: Settings },
+  bots: { title: "🤖 Управление ботами", subtitle: "Автоматические задачи: запуск вручную, расписание, история", Page: BotManagement },
   gallery: { title: "Витрина компонентов", subtitle: "Все базовые компоненты дизайн-системы на моковых данных", Page: ComponentGallery },
 };
 
