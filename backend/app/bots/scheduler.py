@@ -6,12 +6,12 @@ Manages registration of all available bots and scheduling/execution.
 """
 
 from typing import Dict, Type, Optional, List
-from base_bot import BaseBot, BotTask, TaskStatus, _now
-from import_excel_bot import ImportExcelBot
-from sync_gis_bot import SyncGISBot
-from generate_report_bot import GenerateReportBot
-from notify_worker_bot import NotifyWorkerBot
-from export_documents_bot import ExportDocumentsBot
+from app.bots.base_bot import BaseBot, BotTask, TaskStatus, _now
+from app.bots.import_excel_bot import ImportExcelBot
+from app.bots.sync_gis_bot import SyncGISBot
+from app.bots.generate_report_bot import GenerateReportBot
+from app.bots.notify_worker_bot import NotifyWorkerBot
+from app.bots.export_documents_bot import ExportDocumentsBot
 import json
 from datetime import datetime
 from pathlib import Path
