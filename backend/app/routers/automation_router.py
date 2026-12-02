@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel, field_validator
 from datetime import datetime, timezone
 
-from scheduler import BotRegistry, TaskDatabase, BotExecutor, BotScheduler
+from app.bots.scheduler import BotRegistry, TaskDatabase, BotExecutor, BotScheduler
 
 
 def _now_iso() -> str:
