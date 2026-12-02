@@ -102,6 +102,12 @@ const LesokulturyIgra = makeMergedScreen("forestry", [
   { key: "proekty", label: "📐 Проекты", Page: ProektyLk },
   { key: "uchastki", label: "Участки", Page: Lesokultury },
 ]);
+// Обычный вид «Лесокультур»: участки + проекты лесных культур из АРМ ЛВ
+// (прил. 5 Положения ЛВ/ЛР, Влад 12.11.2026).
+const LesokulturyObych = makeMergedScreen("forestry", [
+  { key: "uchastki", label: "Участки", Page: Lesokultury },
+  { key: "proekty", label: "📐 Проекты", Page: ProektyLk },
+]);
 // Игровой вид «Делянок» (03.11.2026): «Путь делянки» + обычный список.
 const PlotsIgra = makeMergedScreen("plots", [
   { key: "put", label: "🧭 Путь делянки", Page: PutDelyanki },
@@ -134,7 +140,7 @@ const READY_SCREENS = {
   // из меню по решению пользователя — карты ведутся в самом QGIS, экран не
   // нужен. Backend (app/routers/map.py) не трогали, файл страницы удалён.
   taxation: { title: "Таксация", subtitle: "Поиск участка по кварталу/выделу и карточка-досье", Page: Taxation },
-  forestry: { title: "Лесокультуры", subtitle: "Участки лесных культур и журнал мероприятий по уходу", Page: poVidu(Lesokultury, LesokulturyIgra) },
+  forestry: { title: "Лесокультуры", subtitle: "Проекты лесных культур, участки и журнал мероприятий по уходу", Page: poVidu(LesokulturyObych, LesokulturyIgra) },
   // Ведомости текущих изменений по приказу Минлесхоза №130 (Word по шаблону).
   tek_izm: { title: "Текущие изменения", subtitle: "Ведомости для Белгослеса по приказу №130: прил. 1–15", Page: TekushchieIzmeneniya },
   raskhod: { title: "Расход / ЕГАИС", subtitle: "Баланс лимитов и факта по выделам, наряды-задания", Page: poVidu(Raskhod, RaskhodIgra) },
