@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
+import KartaSkrytyeCard from "../components/KartaSkrytyeCard.jsx";
 import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
 import TextField from "../components/TextField.jsx";
@@ -214,7 +215,7 @@ function VidCard() {
   const [vid, setVid] = useVid();
   const vybor = [
     ["obychnyy", "Обычный", "Привычные экраны, как всегда."],
-    ["igra", "🎮 Игровой", "Делянки — «Путь делянки» (МДО → билет → рубка → вывозка → акт → закрыта, где застряла), Сотрудники — «Карточки героев» (уровень, класс, характеристики, ачивки), Табель — «Перекличка» (звенья, «как в прошлый раз», серия), Лесокультуры — «Огород уходов» (где уход нужен, где не надо), Распределение бригад — «Фронт работ» (тащи людей на делянки, успеют ли к сроку), Инспекция — «Охота на акты», Расход / ЕГАИС — «Вывозка» (что лежит на складах, успеют ли вывезти) с «Лесоповалом» (остатки и быстрый наряд), Дашборд — «Штаб» (карта всех игровых экранов), С телефона — «Почта гонцов» (отчёты и заметки колодой, горячие клавиши), «🏆 Рейтинг» рабочих и звеньев в меню «Люди», «🔥 Челленджи» — общие цели команды со званием за победу, «📰 Лесная правда» — газета недели (можно распечатать на стенку), в шапке кнопка «🎯 Квесты». Остальные экраны пока обычные."],
+    ["igra", "🎮 Игровой", "Делянки — «Путь делянки» (МДО → билет → рубка → вывозка → акт → закрыта, где застряла), Люди — «Карточки героев» (уровень, класс, характеристики, ачивки), Табель — «Перекличка» (звенья, «как в прошлый раз», серия), Лесокультуры — «Огород уходов» (где уход нужен, где не надо), Бригады — «Фронт работ» (тащи людей на делянки, успеют ли к сроку), Инспекция — «Охота на акты», Расход / ЕГАИС — «Вывозка» (что лежит на складах, успеют ли вывезти) с «Лесоповалом» (остатки и быстрый наряд), Дашборд — «Штаб» (карта всех игровых экранов), Входящие — «Почта гонцов» (отчёты и заметки колодой, горячие клавиши), «🏆 Рейтинг» рабочих и звеньев в меню «Люди и техника», «🔥 Челленджи» — общие цели команды со званием за победу, «📰 Лесная правда» — газета недели (можно распечатать на стенку), в шапке кнопка «🎯 Квесты». Остальные экраны пока обычные."],
   ];
   return (
     <Card title="Вид интерфейса" subtitle="запоминается в этом браузере · то же переключается сверху в шапке">
@@ -240,7 +241,7 @@ function MobileCard() {
 
   useEffect(() => {
     if (!qrOpen) return;
-    QRCode.toDataURL(origin, { margin: 1, width: 240, color: { dark: "#1a4331", light: "#ffffff" } })
+    QRCode.toDataURL(origin, { margin: 1, width: 240, color: { dark: "var(--color-pine)", light: "var(--color-surface)" } })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(null));
   }, [qrOpen, origin]);
@@ -425,7 +426,7 @@ function UsersCard() {
             "text-xs font-semibold rounded-full px-2.5 py-1 border",
             u.is_active
               ? "border-pine text-pine bg-mint-soft hover:bg-mint"
-              : "border-error text-error bg-error-soft hover:bg-error-soft/70",
+              : "border-error text-error bg-error-soft hover:bg-[color-mix(in_srgb,var(--color-error-soft)_70%,transparent)]",
           ].join(" ")}
         >
           {u.is_active ? "Активен" : "Отключён"}
@@ -823,7 +824,7 @@ export default function Settings({ currentUser }) {
       </div>
 
       {loadError && (
-        <Card className="border-error/40">
+        <Card className="border-[var(--c-error-line)]">
           <p className="text-error text-base">{loadError}</p>
         </Card>
       )}
@@ -872,25 +873,29 @@ export default function Settings({ currentUser }) {
             onChange={(e) => setLesnichiy((s) => ({ ...s, dolzhnost: e.target.value }))}
           />
           <div className="sm:col-span-2">
-            <TextField
-              label="Лесничество по умолчанию"
-              placeholder={lesnichestva.length ? "Выберите или введите вручную" : "Справочник недоступен — введите вручную"}
+            <label className="block text-[11.5px] font-semibold text-muted mb-1">Лесничество по умолчанию</label>
+            <select
               value={lesnichiy.lesnichestvo}
               disabled={loadingLesnichiy}
-              list="lesnichestva-list"
               onChange={(e) => setLesnichiy((s) => ({ ...s, lesnichestvo: e.target.value }))}
-            />
-            <datalist id="lesnichestva-list">
+              className="w-full bg-surface border border-border focus:border-pine rounded-[10px] px-2.5 h-9 text-[13.5px] text-ink outline-none"
+            >
+              <option value="">— выберите лесничество —</option>
+              {lesnichiy.lesnichestvo && !lesnichestva.includes(lesnichiy.lesnichestvo) && (
+                <option value={lesnichiy.lesnichestvo}>{lesnichiy.lesnichestvo} (сохранено раньше)</option>
+              )}
               {lesnichestva.map((name) => (
-                <option key={name} value={name} />
+                <option key={name} value={name}>{name}</option>
               ))}
-            </datalist>
+            </select>
           </div>
         </div>
         <Button variant="primary" className="mt-4" loading={savingLesnichiy} onClick={handleSaveLesnichiy}>
           💾 Сохранить данные лесничего
         </Button>
       </Card>
+
+      <KartaSkrytyeCard />
 
       <VidCard />
 

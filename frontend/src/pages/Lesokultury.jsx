@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState, useMemo } from "react";
+import QgisButton from "../components/QgisButton.jsx";
 import IspolniteliPicker from "../components/IspolniteliPicker.jsx";
 import { api } from "../api/client.js";
 import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
 import TextField from "../components/TextField.jsx";
+import DateField from "../components/DateField.jsx";
 import TextAreaField from "../components/TextAreaField.jsx";
 import DataTable from "../components/DataTable.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
@@ -13,6 +15,9 @@ import { useToast } from "../components/Toast.jsx";
 import KonturBlock from "../components/KonturBlock.jsx";
 import ProbyBlock from "../components/ProbyBlock.jsx";
 import { useLegendy } from "../hooks/useLegendy.js";
+import { useScreenParam } from "../nav.js";
+import ChelovekLink, { openVydel } from "../components/ChelovekLink.jsx";
+import { openScreen } from "../nav.js";
 
 /**
  * Экран "Лесные культуры" (screens/lesokultury/) — Этап 8 плана.
@@ -477,7 +482,7 @@ function AddMeropriyatieForm({ uchastokId, zapis, onAdded, onStatusChanged, onCa
             ))}
           </select>
         </div>
-        <TextField label="Дата" placeholder="ДД.ММ.ГГГГ" value={data} onChange={(e) => setData(e.target.value)} />
+        <DateField label="Дата" value={data} onChange={setData} />
         <TextField
           label="Приживаемость, %"
           type="number"
@@ -562,8 +567,62 @@ function IspolniteliYacheyka({ zapis, onSaved }) {
   }
   return (
     <div className="text-sm">
-      {isp.length ? isp.map((i) => <div key={i.fio}>👷 {i.fio}</div>) : <span className="text-muted">—</span>}
+      {isp.length ? isp.map((i) => <div key={i.fio}>👷 <ChelovekLink id={i.id} fio={i.fio} className="font-normal" />{!i.id && <span className="text-muted-2 text-xs"> (сторонний)</span>}</div>) : <span className="text-muted">—</span>}
       <button className="text-xs text-pine hover:underline" onClick={nachat}>{isp.length ? "изменить" : "＋ указать"}</button>
+    </div>
+  );
+}
+
+/**
+ * «Связи участка» (шаг 2 разбора «сайт разбросан», 04.11.2026): выдел в
+ * Таксации, пробы рубок ухода на этом участке и кто здесь работал — по
+ * клику на свои экраны. Сервер: GET /lesokultury/uchastki/{id}/svyazi.
+ */
+function SvyaziUchastka({ uchastokId, lesnichestvo }) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    setD(null);
+    api.get(`/lesokultury/uchastki/${uchastokId}/svyazi`).then(setD).catch(() => setD({ proby: [], lyudi: [] }));
+  }, [uchastokId]);
+  if (!d) return null;
+  return (
+    <div className="rounded-lg border border-border bg-surface-alt px-4 py-3 flex flex-col gap-2 text-[13px]">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="font-ui font-extrabold text-pine text-[14px]">Связи участка</span>
+        {d.kvartal && (
+          <button type="button" onClick={() => openVydel(d.kvartal, d.vydel, lesnichestvo || d.lesnichestvo)}
+            className="h-7 px-2.5 rounded-md border border-border bg-surface text-[12.5px] font-semibold text-muted hover:border-pine hover:text-pine">
+            🌲 Жизнь выдела кв.{d.kvartal} выд.{d.vydel}
+          </button>
+        )}
+        <button type="button" onClick={() => openScreen("uhody")}
+          className="h-7 px-2.5 rounded-md border border-border bg-surface text-[12.5px] font-semibold text-muted hover:border-pine hover:text-pine">
+          ✂️ Рубки ухода
+        </button>
+      </div>
+      <div>
+        <span className="text-muted-2">✂️ Пробы рубок ухода: </span>
+        {d.proby.length === 0 ? <span className="text-muted">на этом участке и выделе проб нет</span> : d.proby.map((p, i) => (
+          <React.Fragment key={p.id}>
+            {i > 0 && " · "}
+            <button type="button" onClick={() => openScreen("uhody", { p: p.id })}
+              className="text-pine font-semibold hover:underline decoration-dotted underline-offset-2">
+              №{p.id}{p.data ? ` от ${p.data}` : ""} — {p.zakryta ? "✅ закрыта" : p.pct != null ? `⏳ ${p.pct}%` : "📝 заложена"}
+              {!p.privyazana && <span className="text-muted-2 font-normal"> (на выделе кв.{p.kvartal} выд.{p.vydel})</span>}
+            </button>
+          </React.Fragment>
+        ))}
+      </div>
+      <div>
+        <span className="text-muted-2">👷 Кто здесь работал: </span>
+        {d.lyudi.length === 0 ? <span className="text-muted">пока никого не записано («Кто делал» в журнале или отчёт с телефона)</span> : d.lyudi.map((x, i) => (
+          <React.Fragment key={`${x.id}-${x.fio}`}>
+            {i > 0 && ", "}
+            <ChelovekLink id={x.id} fio={x.fio} className="font-semibold" />
+            <span className="text-muted-2 text-xs"> ({x.raz}×{x.posledniy ? `, посл. ${x.posledniy}` : ""})</span>
+          </React.Fragment>
+        ))}
+      </div>
     </div>
   );
 }
@@ -648,11 +707,21 @@ function UchastokDetail({ uchastokId, onListChanged }) {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm("Удалить участок вместе с журналом мероприятий? Он попадёт в «Корзину» (Прочее → Корзина), оттуда его можно вернуть в течение 30 дней.")) return;
+    // Разбор 09.11.2026: без «Вы уверены?» — удаление сразу, а в
+    // уведомлении 10 секунд кнопка «↩ Вернуть» (и 30 дней — Корзина).
     setDeleting(true);
     try {
-      await api.delete(`/lesokultury/uchastki/${uchastokId}`);
-      toast.show({ tone: "success", title: "Участок удалён", description: "Вернуть можно в «Корзине» 30 дней" });
+      const res = await api.delete(`/lesokultury/uchastki/${uchastokId}`);
+      toast.show({
+        tone: "success", title: "Участок удалён", description: "Вернуть можно в «Корзине» 30 дней",
+        duration: 10000,
+        action: res?.korzina_id ? {
+          label: "↩ Вернуть",
+          onClick: () => api.post(`/korzina/${res.korzina_id}/restore`)
+            .then(() => { toast.show({ tone: "success", title: "Вернул на место" }); onListChanged(true); })
+            .catch((e) => toast.show({ tone: "danger", title: "Не удалось вернуть", description: e.message })),
+        } : undefined,
+      });
       onListChanged(true);
     } catch (e) {
       toast.show({ tone: "danger", title: "Не удалось удалить", description: e.message });
@@ -684,6 +753,8 @@ function UchastokDetail({ uchastokId, onListChanged }) {
             <p className="text-muted text-sm mt-0.5">{uchastok.lesnichestvo || "—"} · заведён {(uchastok.created_at || "").slice(0, 10).split("-").reverse().join(".") || "—"}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <QgisButton tip="lesokultury" id={uchastok.id} kvartal={uchastok.kvartal} vydel={String(uchastok.vydel || "").split(/[,;]/)[0]}
+              lesnichestvo={uchastok.lesnichestvo} nazvanie={`кв. ${uchastok.kvartal || "—"} / выд. ${uchastok.vydel || "—"}`} />
             {uchastok.status !== "переведён" && (
               <Button variant="secondary" size="sm" onClick={() => handleStatusChange("переведён")} disabled={saving}>
                 🌲 В покрытые лесом
@@ -697,6 +768,8 @@ function UchastokDetail({ uchastokId, onListChanged }) {
             <Button variant="danger" size="sm" onClick={handleDelete} loading={deleting}>Удалить</Button>
           </div>
         </div>
+
+        <SvyaziUchastka uchastokId={uchastokId} lesnichestvo={uchastok.lesnichestvo} />
 
         <UchastokFormFields form={form} setForm={setForm} />
 
@@ -1296,6 +1369,15 @@ export default function Lesokultury() {
   const [loading, setLoading] = useState(true);
   const [includeSpisannye, setIncludeSpisannye] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
+  // Ссылка снаружи (#/forestry?u=5 — карточка человека, журнал работ):
+  // открыть участок сразу.
+  const [uParam, setUParam] = useScreenParam("forestry", "u");
+  useEffect(() => {
+    if (uParam) {
+      setSelectedId(Number(uParam));
+      setUParam("");
+    }
+  }, [uParam]); // eslint-disable-line react-hooks/exhaustive-deps
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [kartochkiOpen, setKartochkiOpen] = useState(false);

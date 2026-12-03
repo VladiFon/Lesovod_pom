@@ -8,21 +8,30 @@ import Documents from "./pages/Documents.jsx";
 import Taxation from "./pages/Taxation.jsx";
 import Lesokultury from "./pages/Lesokultury.jsx";
 import TekushchieIzmeneniya from "./pages/TekushchieIzmeneniya.jsx";
+import KnigaLvlr from "./pages/KnigaLvlr.jsx";
+import ProektyLk from "./pages/ProektyLk.jsx";
 import Raskhod from "./pages/Raskhod.jsx";
+import SkladyEgais from "./pages/SkladyEgais.jsx";
 import Inspection from "./pages/Inspection.jsx";
 import RubkiUhoda from "./pages/RubkiUhoda.jsx";
 import RaspredelenieBrigad from "./pages/RaspredelenieBrigad.jsx";
 import PlanRabot from "./pages/PlanRabot.jsx";
 import TabelRuchnoy from "./pages/TabelRuchnoy.jsx";
 import Sotrudniki from "./pages/Sotrudniki.jsx";
+import Chelovek from "./pages/Chelovek.jsx";
+import ZhurnalRabot from "./pages/ZhurnalRabot.jsx";
+import Skhema from "./pages/Skhema.jsx";
 import Attendance from "./pages/Attendance.jsx";
 import WorkerNotes from "./pages/WorkerNotes.jsx";
 import OtchetySmeny from "./pages/OtchetySmeny.jsx";
 import Toplivo from "./pages/Toplivo.jsx";
 import Tehnika from "./pages/Tehnika.jsx";
+import Putevye from "./pages/Putevye.jsx";
 import Archive from "./pages/Archive.jsx";
 import CalendarScreen from "./pages/Calendar.jsx";
 import { RawReportsTab, CompletedTab } from "./pages/AiLog.jsx";
+import TabelMesyac from "./pages/TabelMesyac.jsx";
+import Otchety from "./pages/Otchety.jsx";
 import { makeMergedScreen } from "./components/MergedScreen.jsx";
 import Settings from "./pages/Settings.jsx";
 import ComponentGallery from "./pages/ComponentGallery.jsx";
@@ -42,11 +51,13 @@ import Geroi from "./pages/Geroi.jsx";
 import Chellendzhi from "./pages/Chellendzhi.jsx";
 import Pochta from "./pages/Pochta.jsx";
 import BotManagement from "./pages/BotManagement.jsx";
-import ProektyLk from "./pages/ProektyLk.jsx";
 import { UserProvider } from "./auth.jsx";
 import { ALIASES, applyHash, openScreen, readHash, resolveScreen, setScreenOpener, syncHash } from "./nav.js";
 import { ToastProvider } from "./components/Toast.jsx";
+import TableExport from "./components/TableExport.jsx";
 import { api } from "./api/client.js";
+
+const TABS_KEY = "lesovod_tabs";
 
 const Padded = (Inner) => function PaddedTab() {
   return <div className="p-[18px] flex flex-col gap-[14px]"><Inner /></div>;
@@ -55,28 +66,41 @@ const Padded = (Inner) => function PaddedTab() {
 // Шаг 4 разбора (03.11.2026): похожие пункты меню слиты в один экран с
 // вкладками. Старые ключи (ai_log, worker_notes, attendance, work_plan,
 // calendar) — алиасы в nav.js, ссылки на них не ломаются.
+// «Входящие» (бывшее «С телефона», шаг 4 разбора 04.11.2026): только то,
+// что ждёт проверки. Отчёты за смену и журнал выполненных работ — во
+// вкладках «Журнала работ», техника и топливо — свой экран (алиасы в nav.js).
 const Telefon = makeMergedScreen("telefon", [
   { key: "otchety", label: "Отчёты на проверку", Page: Padded(RawReportsTab) },
-  { key: "smena", label: "🚜 Отчёты за смену", Page: OtchetySmeny },
-  { key: "toplivo", label: "⛽ Топливо", Page: Toplivo },
-  { key: "tehnika", label: "🚜 Техника", Page: Tehnika },
   { key: "zametki", label: "Заметки рабочих", Page: WorkerNotes },
-  { key: "zhurnal", label: "Журнал выполненных работ", Page: Padded(CompletedTab) },
 ]);
-// Игровой вид «С телефона» (03.11.2026): «Почта гонцов» + обычные вкладки.
+// Игровой вид «Входящих» (03.11.2026): «Почта гонцов» + обычные вкладки.
 const TelefonIgra = makeMergedScreen("telefon", [
   { key: "pochta", label: "📬 Почта гонцов", Page: Pochta },
   { key: "otchety", label: "Отчёты на проверку", Page: Padded(RawReportsTab) },
-  { key: "smena", label: "🚜 Отчёты за смену", Page: OtchetySmeny },
-  { key: "toplivo", label: "⛽ Топливо", Page: Toplivo },
-  { key: "tehnika", label: "🚜 Техника", Page: Tehnika },
   { key: "zametki", label: "Заметки рабочих", Page: WorkerNotes },
-  { key: "zhurnal", label: "Журнал выполненных работ", Page: Padded(CompletedTab) },
+]);
+// «Журнал работ»: общая лента + исходные журналы вкладками.
+const Raboty = makeMergedScreen("raboty", [
+  { key: "lenta", label: "📒 Вся лента", Page: ZhurnalRabot },
+  { key: "smena", label: "🚜 Отчёты за смену", Page: OtchetySmeny },
+  { key: "zhurnal", label: "✅ Журнал выполненных работ", Page: Padded(CompletedTab) },
+]);
+const TehnikaToplivo = makeMergedScreen("tehnika", [
+  { key: "tehnika", label: "🚜 Техника", Page: Tehnika },
+  { key: "toplivo", label: "⛽ Топливо", Page: Toplivo },
+  { key: "putevye", label: "📝 Путевые листы", Page: Putevye },
+]);
+// Шаг 3 разбора сайта (09.11.2026): «Формы и книги» — всё, что сдаётся
+// бумагой по лесу. Старые адреса tek_izm / kniga_lvlr — алиасы в nav.js.
+const Formy = makeMergedScreen("formy", [
+  { key: "tek_izm", label: "📑 Текущие изменения", Page: TekushchieIzmeneniya },
+  { key: "kniga", label: "📗 Книга ЛВ и ЛР", Page: KnigaLvlr },
 ]);
 const Tabel = makeMergedScreen("tabel", [
   // Игровой вид (переключатель в шапке/Настройках) — «Перекличка» вместо
   // обычного ввода; обычный ввод никуда не делся.
   { key: "vvod", label: "Ввод табеля", Page: poVidu(TabelRuchnoy, TabelIgra) },
+  { key: "mesyac", label: "📅 Месяц", Page: TabelMesyac },
   { key: "prisutstvie", label: "Отметки с телефона", Page: Attendance },
 ]);
 // Игровой вид Дашборда (03.11.2026): «Штаб» — карта всех игровых экранов.
@@ -88,6 +112,12 @@ const DashboardIgra = makeMergedScreen("dashboard", [
 const RaskhodIgra = makeMergedScreen("raskhod", [
   { key: "vyvozka", label: "🚛 Вывозка", Page: VyvozkaIgra },
   { key: "raskhod", label: "Расход", Page: Raskhod },
+  { key: "sklady", label: "Склады и остатки", Page: SkladyEgais },
+]);
+// Обычный вид: Расход + «Склады и остатки» из ЕГАИС (11.11.2026)
+const RaskhodObych = makeMergedScreen("raskhod", [
+  { key: "raskhod", label: "Расход", Page: Raskhod },
+  { key: "sklady", label: "Склады и остатки", Page: SkladyEgais },
 ]);
 // Игровой вид «Инспекции» (03.11.2026): «Охота на акты» + обычный список
 // (форма акта — там же, «Составить акт» открывает вкладку «Список»).
@@ -116,6 +146,13 @@ const PlotsIgra = makeMergedScreen("plots", [
 // Игровой вид «Сотрудников» (03.11.2026): «Карточки героев» + справочник.
 const SotrudnikiIgra = makeMergedScreen("sotrudniki", [
   { key: "geroi", label: "🧑‍🌾 Карточки героев", Page: Geroi },
+  { key: "kartochka", label: "👤 Люди", Page: Chelovek },
+  { key: "spisok", label: "Справочник", Page: Sotrudniki },
+]);
+// Карточка человека (04.11.2026, «сайт разбросан»): всё о человеке в одном
+// месте — первая вкладка «Сотрудников»; справочник (правка, PIN) — вторая.
+const SotrudnikiObych = makeMergedScreen("sotrudniki", [
+  { key: "kartochka", label: "👤 Люди", Page: Chelovek },
   { key: "spisok", label: "Справочник", Page: Sotrudniki },
 ]);
 const Zadachi = makeMergedScreen("zadachi", [
@@ -128,10 +165,11 @@ const Zadachi = makeMergedScreen("zadachi", [
 // "dashboard"/"gallery" (моковые, из Этапа 3). Остальные пункты Sidebar
 // пока ведут на заглушку со ссылкой "что уже готово".
 const READY_SCREENS = {
-  dashboard: { title: "Дашборд", subtitle: "Обзор по всем делянкам за текущий период", Page: poVidu(Dashboard, DashboardIgra), search: true, primaryAction: true },
+  dashboard: { title: "Сегодня", subtitle: "Дела на сегодня, как идёт заготовка и когда закончим делянки", Page: poVidu(Dashboard, DashboardIgra), search: true, primaryAction: true },
   // Плоты сами управляют своим тулбаром (поиск, "Показывать архивные",
   // "Импорт МДО" в левой колонке) — по аналогии с Settings/Dashboard,
   // TopBar здесь без search/primaryAction, чтобы не дублировать поиск.
+  otchety: { title: "Отчёты", subtitle: "Сводка месяца для начальства и все выгрузки сайта в одном месте", Page: Otchety },
   plots: { title: "Делянки", subtitle: "Карточки делянок, документы, импорт из МДО", Page: poVidu(Plots, PlotsIgra) },
   // Этап 5 (часть 2): сквозной список документов по всем делянкам, с
   // фильтрами и массовыми действиями — см. pages/Documents.jsx.
@@ -139,11 +177,12 @@ const READY_SCREENS = {
   // "Живая карта" (LiveMap.jsx, react-leaflet + импорт слоя из QGIS) убрана
   // из меню по решению пользователя — карты ведутся в самом QGIS, экран не
   // нужен. Backend (app/routers/map.py) не трогали, файл страницы удалён.
-  taxation: { title: "Таксация", subtitle: "Поиск участка по кварталу/выделу и карточка-досье", Page: Taxation },
+  taxation: { title: "Выдел", subtitle: "Таксация выдела и его жизнь: делянки, культуры, рубки ухода, кто работал", Page: Taxation },
   forestry: { title: "Лесокультуры", subtitle: "Проекты лесных культур, участки и журнал мероприятий по уходу", Page: poVidu(LesokulturyObych, LesokulturyIgra) },
   // Ведомости текущих изменений по приказу Минлесхоза №130 (Word по шаблону).
-  tek_izm: { title: "Текущие изменения", subtitle: "Ведомости для Белгослеса по приказу №130: прил. 1–15", Page: TekushchieIzmeneniya },
-  raskhod: { title: "Расход / ЕГАИС", subtitle: "Баланс лимитов и факта по выделам, наряды-задания", Page: poVidu(Raskhod, RaskhodIgra) },
+  // Книга учёта площадей ЛВ и ЛР (прил. 6 Положения, Влад 09.11.2026).
+  formy: { title: "Формы и книги", subtitle: "Текущие изменения (прил. 1–15 для Белгослеса) и Книга учёта площадей ЛВ и ЛР", Page: Formy },
+  raskhod: { title: "Расход / ЕГАИС", subtitle: "Баланс лимитов и факта по выделам, наряды-задания", Page: poVidu(RaskhodObych, RaskhodIgra) },
   inspection: { title: "Инспекция", subtitle: "Акты освидетельствования: сроки, чек-лист, справки", Page: poVidu(Inspection, InspectionIgra) },
   // C.3 плана — независимые пробы рубок ухода (не привязаны к делянке,
   // см. docstring backend/legacy/uhody.py): своя ведомость перечёта и
@@ -158,15 +197,20 @@ const READY_SCREENS = {
   tabel: { title: "Табель", subtitle: "Кто где работал: ввод по дням и отметки рабочих с телефона", Page: Tabel },
   // Перенесено из Settings.jsx (WorkersCard) — тот же /api/auth/workers,
   // полноценный экран вместо блока внутри "Настроек".
-  sotrudniki: { title: "Сотрудники", subtitle: "Справочник работников: ФИО, должность, участок", Page: poVidu(Sotrudniki, SotrudnikiIgra) },
+  sotrudniki: { title: "Люди", subtitle: "Карточка человека: табель, работы, задачи, техника — и справочник", Page: poVidu(SotrudnikiObych, SotrudnikiIgra) },
   // Планирование распределения бригад (см. backend/legacy/brigada.py) —
   // сигнал "делянка близка к завершению" (те же % освоения лимита/срок
   // вывозки, что и в "Инспекции") + состав бригад + назначение/
   // перемещение на делянку с диапазоном дат.
-  raspredelenie: { title: "Распределение бригад", subtitle: "Делянки, близкие к завершению — куда направить бригаду дальше", Page: poVidu(RaspredelenieBrigad, FrontRabot) },
+  raspredelenie: { title: "Бригады", subtitle: "Делянки, близкие к завершению — куда направить бригаду дальше", Page: poVidu(RaspredelenieBrigad, FrontRabot) },
   // Односторонние ленты "рабочий -> мастер" (мобильное приложение ->
   // веб), см. app/routers/attendance.py и app/routers/notes.py.
-  telefon: { title: "С телефона", subtitle: "Отчёты рабочих на проверку, заметки, журнал выполненных работ", Page: poVidu(Telefon, TelefonIgra) },
+  telefon: { title: "Входящие", subtitle: "Ждёт проверки: отчёты рабочих с телефона и их заметки", Page: poVidu(Telefon, TelefonIgra) },
+  // Шаг 3 разбора «сайт разбросан» (04.11.2026): единый журнал работ и
+  // живая схема «как работает сайт» (что от чего зависит, что висит).
+  raboty: { title: "Журнал работ", subtitle: "Всё, что сделано: смены с телефона, культуры, рубки ухода, табель — одной лентой", Page: Raboty },
+  tehnika: { title: "Техника и топливо", subtitle: "Машины, закрепление за людьми, заправки, расход топлива и путевые листы", Page: TehnikaToplivo },
+  skhema: { title: "Как работает сайт", subtitle: "Схема: откуда что берётся, кто что делает и что висит прямо сейчас", Page: Skhema },
   archive: { title: "Архив", subtitle: "Ручной архив документов: сканы приказов, списки делянок", Page: Archive },
   // Удалённые делянки/участки лежат здесь 30 дней (app/korzina.py).
   korzina: { title: "Корзина", subtitle: "Удалённые делянки и участки — можно вернуть в течение 30 дней", Page: Korzina },
@@ -201,13 +245,37 @@ export default function App() {
   // необязательная правая — rightId.
   // Стартовая вкладка — из адреса (#/raskhod?d=5), чтобы F5 и
   // пересланная ссылка открывали тот же экран.
+  // Разбор 09.11.2026: набор вкладок и вторая панель запоминаются в
+  // браузере — после F5 / перезапуска рабочий стол такой же, как был.
   const [tabState, rawDispatch] = useReducer(tabsReducer, null, () => {
-    const screen = readHash().screen ? resolveScreen(readHash().screen).screen : null;
+    const screen = readHash().screen ? resolveScreen(readHash().screen, readHash().params).screen : null;
+    let saved = null;
+    try {
+      const raw = JSON.parse(localStorage.getItem(TABS_KEY) || "null");
+      // старые ключи (tek_izm → formy и т.п.) — на новые, без повторов
+      const tabs = Array.isArray(raw?.tabs)
+        ? [...new Set(raw.tabs.map((t) => ALIASES[t]?.screen || t))].filter((t) => READY_SCREENS[t])
+        : [];
+      if (tabs.length) {
+        const rightId = tabs.includes(raw.rightId) ? raw.rightId : null;
+        saved = { tabs, activeId: tabs.includes(raw.activeId) && raw.activeId !== rightId ? raw.activeId : tabs[0], rightId };
+      }
+    } catch { /* хранилище недоступно — начнём с дашборда */ }
+    if (saved) {
+      if (screen && READY_SCREENS[screen] && screen !== saved.rightId) {
+        const tabs = saved.tabs.includes(screen) ? saved.tabs : [...saved.tabs, screen];
+        return { ...saved, tabs, activeId: screen };
+      }
+      return saved;
+    }
     if (screen && READY_SCREENS[screen] && screen !== "dashboard") {
       return { tabs: ["dashboard", screen], activeId: screen, rightId: null };
     }
     return { tabs: ["dashboard"], activeId: "dashboard", rightId: null };
   });
+  useEffect(() => {
+    try { localStorage.setItem(TABS_KEY, JSON.stringify(tabState)); } catch { /* приватный режим */ }
+  }, [tabState]);
 
   // Открытие старого экрана (алиаса) — через openScreen, чтобы выбрать
   // нужную вкладку объединённого экрана.
@@ -306,6 +374,7 @@ export default function App() {
           currentUser={user}
         />
       </div>
+      <TableExport />
     </ToastProvider>
     </UserProvider>
   );

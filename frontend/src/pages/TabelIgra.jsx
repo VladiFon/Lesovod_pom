@@ -17,20 +17,24 @@ import { useToast } from "../components/Toast.jsx";
 
 const MONO = "'JetBrains Mono', monospace";
 const C = {
-  pine: "#1a4331", moss: "#eaf7ec", line: "#e5e2db", muted: "#565f59", ink: "#1c1c18",
-  gold: "#b07d0c", goldSoft: "#fbf1d6", danger: "#ba1a1a", dangerSoft: "#fdecea", sky: "#2c5d8a",
+  pine: "var(--color-pine)", moss: "var(--color-mint-soft)", line: "var(--color-border)", muted: "var(--color-muted-2)", ink: "var(--color-ink)",
+  gold: "var(--c-gold)", goldSoft: "var(--c-gold-soft)", danger: "var(--color-error)", dangerSoft: "var(--c-error-soft-2)", sky: "var(--c-info-ink)",
 };
 const STATUSY = [
   { v: "работал", label: "Работал", emoji: "🪓", bg: C.moss, fg: C.pine },
-  { v: "выходной", label: "Выходной", emoji: "🛌", bg: "#f1eee7", fg: C.muted },
+  { v: "выходной", label: "Выходной", emoji: "🛌", bg: "var(--color-hover)", fg: C.muted },
   { v: "больничный", label: "Больничный", emoji: "🤒", bg: C.dangerSoft, fg: C.danger },
-  { v: "отпуск", label: "Отпуск", emoji: "🏖", bg: "#e6eef7", fg: C.sky },
-  { v: "не работал", label: "Не работал", emoji: "✖", bg: "#f1eee7", fg: C.muted },
+  { v: "отпуск", label: "Отпуск", emoji: "🏖", bg: "var(--c-info-soft-2)", fg: C.sky },
+  { v: "ремонт", label: "Ремонт", emoji: "🔧", bg: C.goldSoft, fg: C.gold },
+  { v: "командировка", label: "Командировка", emoji: "🧳", bg: "var(--c-info-soft-2)", fg: C.sky },
+  { v: "не работал", label: "Не работал", emoji: "✖", bg: "var(--color-hover)", fg: C.muted },
 ];
+// На работе — можно указать место и вид работы.
+const NA_RABOTE = ["работал", "ремонт", "командировка"];
 const ST = Object.fromEntries(STATUSY.map((s) => [s.v, s]));
 const MOBILE_TO_TABEL = { "работаю": "работал", "не работаю": "не работал", "больничный": "больничный" };
 const XP_ZA_STROKU = 2;
-const AVA = ["#3f7d4e", "#2c5d8a", "#9a6200", "#7a3f8a", "#a0442c", "#2f7a78", "#5a6b2c", "#8a3f5a"];
+const AVA = ["var(--c-green-2)", "var(--c-info-ink)", "#9a6200", "#7a3f8a", "#a0442c", "#2f7a78", "#5a6b2c", "#8a3f5a"];
 const ZVENO_EMOJI = ["🪓", "🚜", "🌲", "🌱", "🐺", "🦫", "🐻", "🦉"];
 
 function rolEmoji(d) {
@@ -79,7 +83,7 @@ function Ava({ r, size = 34 }) {
 
 function Btn({ children, onClick, tone = "plain", disabled, title, style }) {
   const t = {
-    plain: { border: `1px solid ${C.line}`, background: "#fff", color: "#414944" },
+    plain: { border: `1px solid ${C.line}`, background: "var(--color-surface)", color: "var(--color-muted)" },
     gold: { border: 0, background: C.gold, color: "#fff" },
     pine: { border: 0, background: C.pine, color: "#fff" },
   }[tone];
@@ -114,11 +118,11 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
   // подставляем сразу; разное — пусто, выберешь сам.
   useEffect(() => {
     const pr = vybrany.map((id) => lyudi.find((l) => l.sotrudnik_id === id)?.proshloe);
-    const rab = pr.every((x) => x && x.status === "работал");
+    const rab = pr.every((x) => x && NA_RABOTE.includes(x.status));
     const p = pr[0];
     const odnoMesto = rab && p.mesto && pr.every((x) => x.mesto === p.mesto);
     const odinVid = rab && p.vid_raboty_id && pr.every((x) => x.vid_raboty_id === p.vid_raboty_id);
-    setMesto(odnoMesto ? { delyanka_item_id: p.delyanka_item_id, lesokultury_uchastok_id: p.lesokultury_uchastok_id, mesto: p.mesto } : null);
+    setMesto(odnoMesto ? { delyanka_item_id: p.delyanka_item_id, lesokultury_uchastok_id: p.lesokultury_uchastok_id, uhody_proba_id: p.uhody_proba_id, mesto: p.mesto } : null);
     setVid(odinVid ? { id: p.vid_raboty_id, nazvanie: p.vid_raboty } : null);
   }, [vybrany.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -130,15 +134,21 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
     }
     const t = setTimeout(async () => {
       try {
-        const [d, l] = await Promise.all([
+        const [d, l, pr] = await Promise.all([
           api.get("/tabel/delyanki", { search: s, limit: 8 }),
           api.get("/tabel/lesokultury-uchastki", { search: s }),
+          api.get("/tabel/uhody-proby", { search: s }).catch(() => []),
         ]);
         setNayd([
           ...d.map((i) => ({
             delyanka_item_id: i.item_id, lesokultury_uchastok_id: null,
             mesto: `кв.${i.kvartal || "—"} выд.${i.vydel || "—"}`,
             pod: [i.lesoseka_nomer ? `лесосека ${i.lesoseka_nomer}` : null, i.nazvanie, i.zagotovitel ? `рубит ${i.zagotovitel}` : null].filter(Boolean).join(" · "),
+          })),
+          ...pr.slice(0, 6).map((p) => ({
+            delyanka_item_id: null, lesokultury_uchastok_id: null, uhody_proba_id: p.id,
+            mesto: `✂️ рубки ухода кв.${p.kvartal || "—"} выд.${p.vydel || "—"}`,
+            pod: [p.zakryta ? "выполнена" : p.sdelano_ga ? `в работе ${p.sdelano_ga} га` : "заложена", p.lesnichestvo].filter(Boolean).join(" · "),
           })),
           ...l.slice(0, 6).map((u) => ({
             delyanka_item_id: null, lesokultury_uchastok_id: u.id,
@@ -168,7 +178,7 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
   const imena = vybrany.map((id) => korotko(lyudi.find((l) => l.sotrudnik_id === id)?.fio)).join(", ");
   const chip = (on) => ({
     fontSize: 12.5, fontWeight: 600, padding: "5px 10px", borderRadius: 999, cursor: "pointer", textAlign: "left",
-    border: `1px solid ${on ? C.pine : C.line}`, background: on ? C.pine : "#fff", color: on ? "#fff" : C.ink,
+    border: `1px solid ${on ? C.pine : C.line}`, background: on ? C.pine : "var(--color-surface)", color: on ? "#fff" : C.ink,
   });
 
   return (
@@ -192,7 +202,7 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
         ))}
       </div>
 
-      {status === "работал" && (
+      {NA_RABOTE.includes(status) && (
         <>
           <div style={{ fontSize: 12, color: C.muted, fontFamily: MONO, textTransform: "uppercase", letterSpacing: ".06em" }}>Где</div>
           {den.chastye.length > 0 && (
@@ -205,7 +215,7 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
                     type="button"
                     title={`За 30 дней ставили ${c.raz} раз`}
                     onClick={() => {
-                      setMesto({ delyanka_item_id: c.delyanka_item_id, lesokultury_uchastok_id: c.lesokultury_uchastok_id, mesto: c.mesto });
+                      setMesto({ delyanka_item_id: c.delyanka_item_id, lesokultury_uchastok_id: c.lesokultury_uchastok_id, uhody_proba_id: c.uhody_proba_id, mesto: c.mesto });
                       if (c.vid_raboty_id) setVid({ id: c.vid_raboty_id, nazvanie: c.vid_raboty });
                     }}
                     style={chip(on)}
@@ -232,13 +242,13 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
             )}
           </div>
           {nayd.length > 0 && (
-            <div className="flex flex-col" style={{ gap: 2, maxHeight: 200, overflowY: "auto", border: `1px solid ${C.line}`, borderRadius: 8, background: "#fff" }}>
+            <div className="flex flex-col" style={{ gap: 2, maxHeight: 200, overflowY: "auto", border: `1px solid ${C.line}`, borderRadius: 8, background: "var(--color-surface)" }}>
               {nayd.map((n, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => { setMesto(n); setQ(""); setNayd([]); }}
-                  className="text-left hover:!bg-[#f1eee7]"
+                  className="text-left hover:!bg-[var(--color-hover)]"
                   style={{ border: 0, background: "transparent", padding: "6px 10px", cursor: "pointer", fontSize: 13 }}
                 >
                   <b>{n.mesto}</b> <span style={{ color: C.muted, fontSize: 12 }}>{n.pod}</span>
@@ -270,7 +280,7 @@ function Missiya({ den, vybrany, lyudi, onPrimenit, onZveno, onSbros, onSteret }
         {vybrany.some((id) => lyudi.find((l) => l.sotrudnik_id === id)?.zapis_id) && (
           <Btn onClick={onSteret} title="Убрать отметку у выделенных — как будто их ещё не отмечали">🧽 Стереть отметку</Btn>
         )}
-        <Btn tone="gold" onClick={() => onPrimenit({ status, mesto: status === "работал" ? mesto : null, vid: status === "работал" ? vid : null })}>
+        <Btn tone="gold" onClick={() => onPrimenit({ status, mesto: NA_RABOTE.includes(status) ? mesto : null, vid: NA_RABOTE.includes(status) ? vid : null })}>
           ✅ Отметить {vybrany.length > 1 ? `всех ${vybrany.length}` : ""}
         </Btn>
         {status === "работал" && !mesto && <span style={{ fontSize: 12, color: C.muted }}>Место можно не указывать, но с ним табель полезнее.</span>}
@@ -341,7 +351,8 @@ export default function TabelIgra() {
       text,
       vernut: bylo.filter((l) => l.zapis_id).map((l) => ({
         sotrudnik_id: l.sotrudnik_id, status: l.status, delyanka_item_id: l.delyanka_item_id || null,
-        lesokultury_uchastok_id: l.lesokultury_uchastok_id || null, vid_raboty_id: l.vid_raboty_id || null,
+        lesokultury_uchastok_id: l.lesokultury_uchastok_id || null, uhody_proba_id: l.uhody_proba_id || null,
+        vid_raboty_id: l.vid_raboty_id || null,
         kommentariy: l.kommentariy || "",
       })),
       ubrat: bylo.filter((l) => !l.zapis_id).map((l) => l.sotrudnik_id),
@@ -416,6 +427,7 @@ export default function TabelIgra() {
     status,
     delyanka_item_id: mesto?.delyanka_item_id || null,
     lesokultury_uchastok_id: mesto?.lesokultury_uchastok_id || null,
+    uhody_proba_id: mesto?.uhody_proba_id || null,
     vid_raboty_id: vid?.id || null,
     kommentariy: l.kommentariy || "",
   });
@@ -429,17 +441,18 @@ export default function TabelIgra() {
   const pustye = lyudi.filter((l) => !l.zapis_id);
   // «Выходной» и «не работал» — разовые, их не переносим; работа,
   // больничный и отпуск обычно тянутся несколько дней.
-  const PERENOSIM = ["работал", "больничный", "отпуск"];
+  const PERENOSIM = ["работал", "больничный", "отпуск", "ремонт", "командировка"];
   const kakRanshe = pustye.filter((l) => l.proshloe && PERENOSIM.includes(l.proshloe.status));
   const sTelefona = pustye.filter((l) => MOBILE_TO_TABEL[l.mobile_status]);
 
   const kakVProshlyy = () =>
     sohranit(kakRanshe.map((l) => {
       const p = l.proshloe;
-      const rab = p.status === "работал";
+      const rab = NA_RABOTE.includes(p.status);
       return {
         sotrudnik_id: l.sotrudnik_id, status: p.status,
         delyanka_item_id: rab ? p.delyanka_item_id : null, lesokultury_uchastok_id: rab ? p.lesokultury_uchastok_id : null,
+        uhody_proba_id: rab ? p.uhody_proba_id : null,
         vid_raboty_id: rab ? p.vid_raboty_id : null, kommentariy: "",
       };
     }));
@@ -514,7 +527,7 @@ export default function TabelIgra() {
 
       <div className="flex flex-wrap items-center" style={{ gap: 10, position: "relative" }}>
         <div style={{ flex: "1 1 240px", height: 12, borderRadius: 7, background: C.line, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: `${pct}%`, background: pct === 100 ? "#3f7d4e" : C.gold, transition: "width .4s" }} />
+          <div style={{ height: "100%", width: `${pct}%`, background: pct === 100 ? "var(--c-green-2)" : C.gold, transition: "width .4s" }} />
         </div>
         <span style={{ fontFamily: MONO, fontSize: 12.5, color: C.muted }}>
           {otmecheno === vsego && vsego ? "Отряд отмечен ✅" : `Отмечено ${otmecheno} из ${vsego}`}
@@ -526,7 +539,7 @@ export default function TabelIgra() {
       {otmena && (
         <div className="flex items-center" style={{ gap: 10, background: C.pine, color: "#fff", borderRadius: 10, padding: "8px 12px", fontSize: 13 }}>
           <span style={{ flex: 1 }}>Готово — {otmena.text}. Ошибся?</span>
-          <button type="button" onClick={otmenit} disabled={zanyat} style={{ background: "#fff", color: C.pine, borderRadius: 8, padding: "4px 12px", fontWeight: 800 }}>↩ Отменить</button>
+          <button type="button" onClick={otmenit} disabled={zanyat} style={{ background: "var(--color-surface)", color: C.pine, borderRadius: 8, padding: "4px 12px", fontWeight: 800 }}>↩ Отменить</button>
         </div>
       )}
 
@@ -560,7 +573,7 @@ export default function TabelIgra() {
                 key={z.id}
                 style={{
                   display: "flex", alignItems: "center", gap: 8, padding: "7px 8px 7px 10px", borderRadius: 12,
-                  border: `2px solid ${on ? C.gold : gotovo ? "#bcefc5" : C.line}`, background: gotovo ? C.moss : "#fff",
+                  border: `2px solid ${on ? C.gold : gotovo ? "var(--color-mint)" : C.line}`, background: gotovo ? C.moss : "var(--color-surface)",
                 }}
               >
                 <button
@@ -574,7 +587,7 @@ export default function TabelIgra() {
                   <span style={{ fontWeight: 700, fontSize: 13.5, color: C.ink }}>{z.nazvanie}</span>
                   <span className="flex" style={{ marginLeft: 2 }}>
                     {chleny.map((l, i) => (
-                      <span key={l.sotrudnik_id} style={{ marginLeft: i ? -6 : 0, border: "2px solid #fff", borderRadius: 9 }}>
+                      <span key={l.sotrudnik_id} style={{ marginLeft: i ? -6 : 0, border: "2px solid var(--color-surface)", borderRadius: 9 }}>
                         <Ava r={l} size={22} />
                       </span>
                     ))}
@@ -586,8 +599,8 @@ export default function TabelIgra() {
                   onClick={() => udalitZveno(z)}
                   title="Распустить звено"
                   aria-label={`Распустить звено ${z.nazvanie}`}
-                  className="hover:!text-[#ba1a1a]"
-                  style={{ border: 0, background: "transparent", color: "#8a938c", cursor: "pointer", fontSize: 14 }}
+                  className="hover:!text-[var(--color-error)]"
+                  style={{ border: 0, background: "transparent", color: "var(--color-disabled)", cursor: "pointer", fontSize: 14 }}
                 >
                   ×
                 </button>
@@ -639,8 +652,8 @@ export default function TabelIgra() {
               className="pk-card text-left"
               style={{
                 display: "flex", flexDirection: "column", gap: 7, padding: 11, borderRadius: 12, cursor: "pointer",
-                border: on ? `2px solid ${C.gold}` : l.zapis_id ? `1px solid ${C.line}` : `1.5px dashed #cfcbc2`,
-                background: on ? "#fffaf0" : l.zapis_id ? "#fff" : "#fbfaf6",
+                border: on ? `2px solid ${C.gold}` : l.zapis_id ? `1px solid ${C.line}` : `1.5px dashed var(--c-line-strong)`,
+                background: on ? "#fffaf0" : l.zapis_id ? "var(--color-surface)" : "#fbfaf6",
                 boxShadow: on ? "0 6px 16px rgba(176,125,12,.18)" : "none",
               }}
             >
@@ -664,7 +677,7 @@ export default function TabelIgra() {
                   <span style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 700, borderRadius: 999, padding: "2px 9px", background: s.bg, color: s.fg }}>
                     {s.emoji} {s.label}
                   </span>
-                  {l.status === "работал" && (l.mesto || l.vid_raboty_nazvanie) && (
+                  {NA_RABOTE.includes(l.status) && (l.mesto || l.vid_raboty_nazvanie) && (
                     <span style={{ fontSize: 12.5, color: C.ink }}>
                       {l.mesto && <>📍 {l.mesto}</>}
                       {l.vid_raboty_nazvanie && <span style={{ color: C.muted }}> · {l.vid_raboty_nazvanie}</span>}
@@ -673,11 +686,11 @@ export default function TabelIgra() {
                 </span>
               ) : (
                 <span className="flex flex-col" style={{ gap: 2 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "#8a938c" }}>❔ Не отмечен</span>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--color-disabled)" }}>❔ Не отмечен</span>
                   {l.mobile_status && <span style={{ fontSize: 11.5, color: C.sky }}>📱 с телефона: {l.mobile_status}</span>}
                   {l.proshloe && (
                     <span style={{ fontSize: 11.5, color: C.muted }}>
-                      в прошлый раз: {ST[l.proshloe.status]?.emoji} {l.proshloe.status === "работал" ? (l.proshloe.mesto || "работал") : l.proshloe.status}
+                      в прошлый раз: {ST[l.proshloe.status]?.emoji} {NA_RABOTE.includes(l.proshloe.status) ? (l.proshloe.mesto || l.proshloe.status) : l.proshloe.status}
                       {l.proshloe.vid_raboty ? ` · ${l.proshloe.vid_raboty}` : ""}
                     </span>
                   )}
