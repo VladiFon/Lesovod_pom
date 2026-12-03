@@ -36,9 +36,17 @@ LESOKULTURY_EXTRA_COLUMNS = [
 ]
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS taxation_version (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nazvanie TEXT UNIQUE NOT NULL,
+    created_at TEXT,
+    is_active INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS lesnichestvo (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT UNIQUE NOT NULL
+    name TEXT NOT NULL,
+    version_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(version_id, name)
 );
 CREATE TABLE IF NOT EXISTS kvartal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -847,6 +855,7 @@ def migrate_schema(conn):
     """Применяет схему и добавляет недостающие колонки в уже существующую
     базу (на случай, если база была создана более старой версией db.py)."""
     conn.executescript(SCHEMA)
+    ensure_taxation_version_schema(conn)
     existing_cols = {row[1] for row in conn.execute("PRAGMA table_info(delyanka)").fetchall()}
     new_cols = {
         "listok_obnaruzhil_data": "TEXT", "listok_obnaruzhil_dolzhnost": "TEXT",
@@ -1525,16 +1534,271 @@ def parse_sostav_formula(formula: str) -> list[tuple]:
     return out
 
 
-def build_db(docx_paths, db_path="lesovod.db", reset=True):
+# --------------------------------------------------------------------------- #
+#   Версии таксации (старая / новая / свои названия)
+#
+#   Устроено так: у каждого лесничества есть version_id. Кварталы/выделы/
+#   состав висят на лесничестве, поэтому у каждой версии — своё независимое
+#   поддерево, а id строк никогда не переиспользуются между версиями (значит,
+#   делянки, лесные культуры и прочие ссылки на vydel.id не ломаются при
+#   переключении). Активная версия — одна на всю базу, её видят все экраны.
+# --------------------------------------------------------------------------- #
+DEFAULT_TAXATION_VERSION_NAME = "Текущая таксация"
+
+_TAXATION_VERSION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS taxation_version (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nazvanie TEXT UNIQUE NOT NULL,
+    created_at TEXT,
+    is_active INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+def ensure_taxation_version_schema(conn) -> None:
+    """Идемпотентно: создаёт таблицу версий, добавляет lesnichestvo.version_id
+    (с пересборкой таблицы, потому что старый UNIQUE(name) не даёт хранить
+    одно и то же лесничество в двух версиях) и заводит версию по умолчанию."""
+    conn.executescript(_TAXATION_VERSION_SCHEMA)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(lesnichestvo)").fetchall()}
+    if cols and "version_id" not in cols:
+        conn.commit()
+        try:
+            old_fk = int(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+        except Exception:  # noqa: BLE001
+            old_fk = 1
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute(
+                """CREATE TABLE lesnichestvo_new (
+                       id INTEGER PRIMARY KEY AUTOINCREMENT,
+                       name TEXT NOT NULL,
+                       version_id INTEGER NOT NULL DEFAULT 1,
+                       UNIQUE(version_id, name)
+                   )"""
+            )
+            conn.execute(
+                "INSERT INTO lesnichestvo_new(id, name, version_id) "
+                "SELECT id, name, 1 FROM lesnichestvo"
+            )
+            conn.execute("DROP TABLE lesnichestvo")
+            conn.execute("ALTER TABLE lesnichestvo_new RENAME TO lesnichestvo")
+            conn.commit()
+        except Exception:  # noqa: BLE001
+            conn.rollback()
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = %d" % (1 if old_fk else 0))
+        # AUTOINCREMENT: продолжаем нумерацию с максимального id
+        try:
+            conn.execute("DELETE FROM sqlite_sequence WHERE name='lesnichestvo'")
+            conn.execute(
+                "INSERT INTO sqlite_sequence(name, seq) "
+                "SELECT 'lesnichestvo', IFNULL(MAX(id), 0) FROM lesnichestvo"
+            )
+        except sqlite3.Error:
+            pass
+
+    row = conn.execute(
+        "SELECT id FROM taxation_version WHERE is_active=1 ORDER BY id LIMIT 1"
+    ).fetchone()
+    if row is None:
+        conn.execute(
+            "INSERT OR IGNORE INTO taxation_version(nazvanie, created_at, is_active) "
+            "VALUES (?,?,1)",
+            (DEFAULT_TAXATION_VERSION_NAME, datetime.now().isoformat(timespec="seconds")),
+        )
+        row = conn.execute(
+            "SELECT id FROM taxation_version WHERE is_active=1 ORDER BY id LIMIT 1"
+        ).fetchone()
+    active_id = int(row[0])
+    conn.execute(
+        "UPDATE lesnichestvo SET version_id=? "
+        "WHERE version_id IS NULL OR version_id NOT IN (SELECT id FROM taxation_version)",
+        (active_id,),
+    )
+    conn.commit()
+
+
+def list_taxation_versions(conn) -> list[dict]:
+    try:
+        rows = conn.execute(
+            "SELECT id, nazvanie, created_at, is_active FROM taxation_version ORDER BY id"
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    out = []
+    for r in rows:
+        out.append(
+            {
+                "id": r[0],
+                "nazvanie": r[1],
+                "created_at": r[2],
+                "is_active": bool(r[3]),
+                "lesnichestva_count": _count_for_version(conn, r[0], "lesnichestvo"),
+                "vydel_count": _count_vydel_for_version(conn, r[0]),
+            }
+        )
+    return out
+
+
+def _count_for_version(conn, version_id: int, table: str) -> int:
+    try:
+        return int(
+            conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE version_id=?", (int(version_id),)
+            ).fetchone()[0]
+        )
+    except sqlite3.Error:
+        return 0
+
+
+def _count_vydel_for_version(conn, version_id: int) -> int:
+    try:
+        return int(
+            conn.execute(
+                "SELECT COUNT(*) FROM vydel v JOIN kvartal k ON k.id=v.kvartal_id "
+                "JOIN lesnichestvo l ON l.id=k.lesnichestvo_id WHERE l.version_id=?",
+                (int(version_id),),
+            ).fetchone()[0]
+        )
+    except sqlite3.Error:
+        return 0
+
+
+def get_active_taxation_version(conn) -> int:
+    """id активной версии таксации (1, если таблицы версий ещё нет)."""
+    try:
+        row = conn.execute(
+            "SELECT id FROM taxation_version WHERE is_active=1 ORDER BY id LIMIT 1"
+        ).fetchone()
+        if row is None:
+            row = conn.execute("SELECT id FROM taxation_version ORDER BY id LIMIT 1").fetchone()
+        if row is not None:
+            return int(row[0])
+    except sqlite3.Error:
+        pass
+    return 1
+
+
+def set_active_taxation_version(conn, version_id: int) -> None:
+    vid = int(version_id)
+    if conn.execute("SELECT id FROM taxation_version WHERE id=?", (vid,)).fetchone() is None:
+        raise ValueError("Версия таксации не найдена")
+    conn.execute("UPDATE taxation_version SET is_active=0 WHERE id<>?", (vid,))
+    conn.execute("UPDATE taxation_version SET is_active=1 WHERE id=?", (vid,))
+    conn.commit()
+
+
+def create_taxation_version(conn, nazvanie: str) -> int:
+    """Создаёт версию; если версия с таким названием уже есть — возвращает её id."""
+    name = (nazvanie or "").strip()
+    if not name:
+        raise ValueError("Укажите название версии таксации")
+    row = conn.execute("SELECT id FROM taxation_version WHERE nazvanie=?", (name,)).fetchone()
+    if row is not None:
+        return int(row[0])
+    cur = conn.execute(
+        "INSERT INTO taxation_version(nazvanie, created_at, is_active) VALUES (?,?,0)",
+        (name, datetime.now().isoformat(timespec="seconds")),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def rename_taxation_version(conn, version_id: int, nazvanie: str) -> None:
+    name = (nazvanie or "").strip()
+    if not name:
+        raise ValueError("Укажите название версии таксации")
+    vid = int(version_id)
+    if conn.execute("SELECT id FROM taxation_version WHERE id=?", (vid,)).fetchone() is None:
+        raise ValueError("Версия таксации не найдена")
+    try:
+        conn.execute("UPDATE taxation_version SET nazvanie=? WHERE id=?", (name, vid))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise ValueError("Версия с таким названием уже есть")
+
+
+def _clear_taxation_version(conn, version_id: int) -> None:
+    """Удаляет лесничества/кварталы/выделы/состав ТОЛЬКО этой версии."""
+    vid = int(version_id)
+    statements = [
+        (
+            "DELETE FROM sostav WHERE vydel_id IN ("
+            " SELECT v.id FROM vydel v JOIN kvartal k ON k.id=v.kvartal_id"
+            " JOIN lesnichestvo l ON l.id=k.lesnichestvo_id WHERE l.version_id=?)",
+            (vid,),
+        ),
+        (
+            "DELETE FROM vydel WHERE kvartal_id IN ("
+            " SELECT k.id FROM kvartal k JOIN lesnichestvo l ON l.id=k.lesnichestvo_id"
+            " WHERE l.version_id=?)",
+            (vid,),
+        ),
+        (
+            "DELETE FROM kvartal WHERE lesnichestvo_id IN "
+            "(SELECT id FROM lesnichestvo WHERE version_id=?)",
+            (vid,),
+        ),
+        ("DELETE FROM lesnichestvo WHERE version_id=?", (vid,)),
+    ]
+    for sql, params in statements:
+        try:
+            conn.execute(sql, params)
+        except sqlite3.OperationalError:
+            # какой-то из таблиц таксации может не быть (совсем пустая база)
+            pass
+
+
+def delete_taxation_version(conn, version_id: int) -> None:
+    vid = int(version_id)
+    if conn.execute("SELECT id FROM taxation_version WHERE id=?", (vid,)).fetchone() is None:
+        raise ValueError("Версия таксации не найдена")
+    if conn.execute("SELECT COUNT(*) FROM taxation_version").fetchone()[0] <= 1:
+        raise ValueError("Нельзя удалить единственную версию таксации")
+    if conn.execute(
+        "SELECT id FROM taxation_version WHERE id=? AND is_active=1", (vid,)
+    ).fetchone() is not None:
+        raise ValueError("Нельзя удалить активную версию — сначала переключитесь на другую")
+    _clear_taxation_version(conn, vid)
+    conn.execute("DELETE FROM taxation_version WHERE id=?", (vid,))
+    conn.commit()
+
+
+def _taxation_version_clause(conn, alias: str = "l"):
+    """SQL-фрагмент «только активная версия» + параметр. Пустой, если база
+    ещё старая и колонки version_id нет (тогда фильтровать нечем)."""
+    try:
+        conn.execute("SELECT version_id FROM lesnichestvo LIMIT 0")
+    except sqlite3.Error:
+        return "", []
+    return f" AND {alias}.version_id = ?", [get_active_taxation_version(conn)]
+
+
+def build_db(docx_paths, db_path="lesovod.db", reset=True, version_id=None):
+    """Загружает таксационные описания в базу.
+
+    version_id — в какую «версию таксации» писать (см. блок функций
+    «Версии таксации» выше). Если не указана — в активную версию.
+    reset=True стирает данные ТОЛЬКО этой версии (лесничества/кварталы/
+    выделы/состав), не трогая остальные версии и остальные таблицы базы.
+    """
     if isinstance(docx_paths, str):
         docx_paths = [docx_paths]
     conn = sqlite3.connect(db_path)
-    if reset:
-        conn.executescript(
-            "DROP TABLE IF EXISTS sostav; DROP TABLE IF EXISTS vydel;"
-            "DROP TABLE IF EXISTS kvartal; DROP TABLE IF EXISTS lesnichestvo;"
-        )
     conn.executescript(SCHEMA)
+    ensure_taxation_version_schema(conn)
+    if version_id is None:
+        version_id = get_active_taxation_version(conn)
+    else:
+        version_id = int(version_id)
+        if conn.execute("SELECT id FROM taxation_version WHERE id=?", (version_id,)).fetchone() is None:
+            raise ValueError(f"Версия таксации id={version_id} не найдена")
+    if reset:
+        _clear_taxation_version(conn, version_id)
+        conn.commit()
 
     # NB: строим таблицы из объектов Record (parse()), а не из to_rows().
     # to_rows() существует для плоского CSV-экспорта и на этом пути схлопывает
@@ -1558,10 +1822,12 @@ def build_db(docx_paths, db_path="lesovod.db", reset=True):
         lname = (r.лесничество or "").strip() or "не определено"
         if lname not in lesnichestvo_ids:
             conn.execute(
-                "INSERT OR IGNORE INTO lesnichestvo(name) VALUES (?)", (lname,)
+                "INSERT OR IGNORE INTO lesnichestvo(name, version_id) VALUES (?, ?)",
+                (lname, version_id),
             )
             row = conn.execute(
-                "SELECT id FROM lesnichestvo WHERE name=?", (lname,)
+                "SELECT id FROM lesnichestvo WHERE name=? AND version_id=?",
+                (lname, version_id),
             ).fetchone()
             lesnichestvo_ids[lname] = row[0]
         lid = lesnichestvo_ids[lname]
@@ -1669,8 +1935,11 @@ def records_to_rows(records: list[Record]) -> list[dict]:
     """Тонкая обёртка над taksatsia_parser.to_rows() — для CSV-экспорта/отладки,
     не используется при загрузке в БД (см. комментарий в build_db)."""
     return to_rows(records)
-def get_vydel_card(conn, kvartal_nomer, vydel_nomer, lesnichestvo_name=None):
-    """Возвращает 'карточку участка' — то, что видно в интерфейсе при выборе квартала+выдела."""
+def get_vydel_card(conn, kvartal_nomer, vydel_nomer, lesnichestvo_name=None, version_id=None):
+    """Возвращает 'карточку участка' — то, что видно в интерфейсе при выборе квартала+выдела.
+
+    version_id — конкретная версия таксации; если не указана, берётся
+    активная (см. get_active_taxation_version)."""
     q = """
     SELECT v.id, v.nomer, v.ploshad, v.kategoriya_lesov, v.podkategoriya_lesov,
            v.kl_tovarnosti, v.tip_lesa, v.tlu, v.bonitet, v.polnota, v.zapas_na_ga,
@@ -1687,6 +1956,13 @@ def get_vydel_card(conn, kvartal_nomer, vydel_nomer, lesnichestvo_name=None):
     if lesnichestvo_name:
         q += " AND l.name LIKE ?"
         params.append(f"%{lesnichestvo_name}%")
+    if version_id is not None:
+        q += " AND l.version_id = ?"
+        params.append(int(version_id))
+    else:
+        clause, clause_params = _taxation_version_clause(conn, "l")
+        q += clause
+        params.extend(clause_params)
     row = conn.execute(q, params).fetchone()
     if not row:
         return None

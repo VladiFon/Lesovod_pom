@@ -327,9 +327,12 @@ def _taxation_vydely(conn, lesnichestvo: str) -> Optional[Dict[int, set]]:
     """{квартал: {выделы}} таксации лесничества или None, если её нет."""
     target = _norm_name(lesnichestvo)
     try:
+        clause, clause_params = legacy_db._taxation_version_clause(conn, "l")
         rows = conn.execute(
             "SELECT l.name, k.nomer, v.nomer FROM vydel v "
             "JOIN kvartal k ON k.id = v.kvartal_id JOIN lesnichestvo l ON l.id = k.lesnichestvo_id"
+            + clause,
+            clause_params,
         ).fetchall()
     except Exception:  # noqa: BLE001 — таблиц таксации может не быть
         return None

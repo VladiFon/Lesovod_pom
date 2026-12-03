@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from app import legacy_bridge  # noqa: F401
+import db as legacy_db
 from app import polnota as polnota_mod
 from app.lesokultury_kniga import vydel_tokens
 
@@ -174,9 +175,12 @@ def _taxation_ploshad(conn, lesnichestvo: str) -> Dict[Tuple[str, str], str]:
     """{(квартал, выдел): площадь по лесоустройству} для лесничества."""
     target = _norm(lesnichestvo)
     try:
+        clause, clause_params = legacy_db._taxation_version_clause(conn, "l")
         rows = conn.execute(
             "SELECT l.name, k.nomer, v.nomer, v.ploshad FROM vydel v "
             "JOIN kvartal k ON k.id = v.kvartal_id JOIN lesnichestvo l ON l.id = k.lesnichestvo_id"
+            + clause,
+            clause_params,
         ).fetchall()
     except Exception:  # noqa: BLE001 — таблиц таксации может не быть
         return {}

@@ -92,7 +92,7 @@ function UploadModalInline({ onDone }) {
 
   const handleUpload = async () => {
     if (files.length === 0) return;
-    if (reset && !window.confirm("Заменить ВЕСЬ справочник таксации? Прежние кварталы и выделы будут стёрты и загружены заново из выбранных файлов. Перед этим сохранится автокопия базы.")) return;
+    if (reset && !window.confirm("Заменить данные ТЕКУЩЕЙ версии таксации? Её кварталы и выделы будут стёрты и загружены заново из выбранных файлов. Другие версии не тронем. Перед этим сохранится автокопия базы.")) return;
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -125,7 +125,7 @@ function UploadModalInline({ onDone }) {
           onChange={(e) => setReset(e.target.checked)}
           className="h-4 w-4 rounded border-2 border-pine accent-pine cursor-pointer"
         />
-        Заменить весь справочник (обычно не нужно — без галочки дополняет)
+        Заменить данные текущей версии (обычно не нужно — без галочки дополняет)
       </label>}
       <Button variant="secondary" size="sm" onClick={handleUpload} loading={submitting} disabled={files.length === 0}>
         ↑ Загрузить описание (.docx)
@@ -201,8 +201,207 @@ function VydelHistory({ history }) {
   );
 }
 
+/**
+ * «Загрузить новую таксацию»: .docx грузятся в ОТДЕЛЬНУЮ версию, старая
+ * остаётся как была. Переключиться на новую можно в любой момент
+ * переключателем сверху — сайт целиком начнёт брать её данные.
+ */
+function NewVersionUpload({ onDone }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [nazvanie, setNazvanie] = useState("");
+  const [files, setFiles] = useState([]);
+  const [activate, setActivate] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  if (!open) {
+    return (
+      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+        ＋ Загрузить новую таксацию
+      </Button>
+    );
+  }
+
+  const handleUpload = async () => {
+    const name = nazvanie.trim();
+    if (!name) {
+      toast.show({ tone: "warning", title: "Укажите название версии", description: "Например: «Таксация 2027»" });
+      return;
+    }
+    if (files.length === 0) {
+      toast.show({ tone: "warning", title: "Выберите файлы .docx" });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const formData = new FormData();
+      files.forEach((f) => formData.append("files", f));
+      const { task_id } = await api.upload("/taxation/build", formData, {
+        version_name: name,
+        activate_after: activate,
+      });
+      await pollTask(task_id, { timeoutMs: 30 * 60 * 1000 });
+      toast.show({
+        tone: "success",
+        title: `Новая таксация «${name}» загружена`,
+        description: activate
+          ? "Сайт переключён на неё."
+          : "Старая версия не тронута — переключиться можно сверху.",
+      });
+      setFiles([]);
+      setNazvanie("");
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "Не удалось загрузить новую таксацию", description: e.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="w-full flex flex-col gap-2.5 rounded-[10px] border border-dashed border-border bg-surface-alt px-3.5 py-3">
+      <div className="text-[12.5px] font-semibold text-pine">
+        Новая версия таксации — старая останется как была
+      </div>
+      <div className="flex items-end gap-3 flex-wrap">
+        <TextField
+          label="Название версии"
+          placeholder="Например: Таксация 2027"
+          value={nazvanie}
+          onChange={(e) => setNazvanie(e.target.value)}
+          className="w-64"
+        />
+        <input
+          type="file"
+          accept=".docx"
+          multiple
+          onChange={(e) => setFiles(Array.from(e.target.files || []))}
+          className="text-sm text-ink file:mr-3 file:px-3 file:py-1.5 file:rounded-md file:border-0 file:bg-mint-soft file:text-pine file:font-semibold file:cursor-pointer"
+        />
+      </div>
+      <label className="flex items-center gap-2 text-sm text-muted cursor-pointer">
+        <input
+          type="checkbox"
+          checked={activate}
+          onChange={(e) => setActivate(e.target.checked)}
+          className="h-4 w-4 rounded border-2 border-pine accent-pine cursor-pointer"
+        />
+        Сразу переключить сайт на новую версию
+      </label>
+      <div className="flex items-center gap-2">
+        <Button variant="primary" size="sm" onClick={handleUpload} loading={submitting} disabled={files.length === 0}>
+          Загрузить новую таксацию
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={submitting}>
+          Отмена
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Переключатель версий таксации. Активная версия — одна на всю базу: её
+ * данные берут поиск выдела, делянки, отчёты и книги у всех пользователей.
+ */
+function VersionBar({ versions, activeId, onChanged }) {
+  const toast = useToast();
+  const can = useCan();
+  const [busy, setBusy] = useState(false);
+  const canEdit = can("taxation.edit");
+  const active = versions.find((v) => Number(v.id) === Number(activeId)) || null;
+
+  const activate = async (id) => {
+    if (!id || Number(id) === Number(activeId)) return;
+    setBusy(true);
+    try {
+      await api.post(`/taxation/versions/${id}/activate`);
+      toast.show({ tone: "success", title: "Версия таксации переключена" });
+      onChanged();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "Не удалось переключить версию", description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rename = async () => {
+    if (!active) return;
+    const name = window.prompt("Новое название версии таксации", active.nazvanie);
+    if (!name || name.trim() === active.nazvanie) return;
+    setBusy(true);
+    try {
+      await api.post(`/taxation/versions/${active.id}/rename`, { nazvanie: name.trim() });
+      toast.show({ tone: "success", title: "Версия переименована" });
+      onChanged();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "Не удалось переименовать версию", description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!active) return;
+    if (!window.confirm(`Удалить версию таксации «${active.nazvanie}»? Её кварталы, выделы и состав будут стёрты безвозвратно.`)) return;
+    setBusy(true);
+    try {
+      await api.delete(`/taxation/versions/${active.id}`);
+      toast.show({ tone: "success", title: "Версия удалена" });
+      onChanged();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "Не удалось удалить версию", description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2.5 flex-wrap border-b border-border pb-3">
+      <span className="text-[11.5px] font-semibold text-muted">Версия таксации</span>
+      <select
+        value={activeId ?? ""}
+        onChange={(e) => activate(Number(e.target.value))}
+        disabled={busy || versions.length === 0 || !canEdit}
+        className="bg-surface border border-border focus:border-pine rounded-[10px] px-2.5 h-9 text-[13.5px] text-ink outline-none transition-colors disabled:text-muted-2"
+        title={canEdit ? "Активную версию видят все экраны сайта" : "Переключать версию может администратор/лесовод"}
+      >
+        {versions.length === 0 && <option value="">— версий нет —</option>}
+        {versions.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.nazvanie}
+            {Number(v.id) === Number(activeId) ? " — активна" : ""}
+          </option>
+        ))}
+      </select>
+      {active && (
+        <span className="font-mono text-[10.5px] text-muted-2">
+          {active.lesnichestva_count} лесничеств · {active.vydel_count} выделов
+        </span>
+      )}
+      {busy && <span className="text-[11px] text-muted-2">переключаю…</span>}
+      <div className="flex-1" />
+      {canEdit && active && (
+        <>
+          <Button variant="ghost" size="sm" onClick={rename} disabled={busy}>
+            ✎ Переименовать
+          </Button>
+          {versions.length > 1 && !active.is_active && (
+            <Button variant="danger" size="sm" onClick={remove} disabled={busy}>
+              Удалить версию
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function Taxation() {
   const toast = useToast();
+  const [versions, setVersions] = useState([]);
+  const [activeVersionId, setActiveVersionId] = useState(null);
   const [lesnichestva, setLesnichestva] = useState([]);
   const [lesnichestvo, setLesnichestvo] = useState("");
   const [kvartal, setKvartal] = useState("");
@@ -219,7 +418,33 @@ export default function Taxation() {
       .catch(() => setLesnichestva([]));
   };
 
-  useEffect(loadLesnichestva, []);
+  const loadVersions = () => {
+    api
+      .get("/taxation/versions")
+      .then((data) => {
+        setVersions(data?.versions || []);
+        setActiveVersionId(data?.active_id ?? null);
+      })
+      .catch(() => {
+        setVersions([]);
+        setActiveVersionId(null);
+      });
+  };
+
+  useEffect(() => {
+    loadVersions();
+    loadLesnichestva();
+  }, []);
+
+  /** После смены версии: перечитать список лесничеств и сбросить карточку. */
+  const handleVersionChanged = () => {
+    loadVersions();
+    loadLesnichestva();
+    setLesnichestvo("");
+    setCard(null);
+    setHistory(null);
+    setNotFound(false);
+  };
 
   const handleSearch = async () => {
     if (!kvartal.trim() || !vydel.trim()) {
@@ -256,6 +481,11 @@ export default function Taxation() {
     <div className="p-[18px] flex flex-col gap-[14px]">
       <Card>
         <div className="flex flex-col gap-4">
+          <VersionBar
+            versions={versions}
+            activeId={activeVersionId}
+            onChanged={handleVersionChanged}
+          />
           <div className="flex items-end gap-4 flex-wrap">
             <div className="min-w-[200px]">
               <label className="block text-[11.5px] font-semibold text-muted mb-1">
@@ -292,7 +522,18 @@ export default function Taxation() {
               Найти участок
             </Button>
           </div>
-          <UploadModalInline onDone={loadLesnichestva} />
+          <UploadModalInline
+            onDone={() => {
+              loadLesnichestva();
+              loadVersions();
+            }}
+          />
+          <div className="flex items-center gap-3 flex-wrap">
+            <NewVersionUpload onDone={handleVersionChanged} />
+            <span className="text-[11.5px] text-muted-2">
+              Загрузка выше — дополняет текущую (активную) версию. Новая версия её не трогает.
+            </span>
+          </div>
         </div>
       </Card>
 
