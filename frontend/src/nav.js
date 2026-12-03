@@ -17,12 +17,37 @@ export const ALIASES = {
   attendance: { screen: "tabel", tab: "prisutstvie" },
   work_plan: { screen: "zadachi", tab: "plan" },
   calendar: { screen: "zadachi", tab: "kalendar" },
+  // Шаг 3 разбора сайта (09.11.2026): меню 25 → 16 пунктов. Текущие
+  // изменения и Книга ЛВ/ЛР — вкладки одного экрана «Формы и книги»;
+  // свою внутреннюю вкладку книга держит в параметре kt.
+  tek_izm: { screen: "formy", tab: "tek_izm" },
+  kniga_lvlr: { screen: "formy", tab: "kniga", tabKey: "kt" },
+};
+
+// Шаг 4 разбора «сайт разбросан» (04.11.2026): меню по делам. Вкладки,
+// уехавшие с «С телефона» (теперь «Входящие» — только то, что ждёт
+// проверки): техника и топливо — свой экран, отчёты за смену и журнал
+// выполненных работ — в «Журнал работ». Старые адреса ведут туда же.
+export const TAB_ALIASES = {
+  telefon: {
+    tehnika: { screen: "tehnika", tab: "tehnika" },
+    toplivo: { screen: "tehnika", tab: "toplivo" },
+    smena: { screen: "raboty", tab: "smena" },
+    zhurnal: { screen: "raboty", tab: "zhurnal" },
+  },
 };
 
 /** Старый адрес экрана → новый экран + параметры вкладки. */
 export function resolveScreen(screen, p = {}) {
   const a = ALIASES[screen];
-  return a ? { screen: a.screen, params: { tab: a.tab, ...p } } : { screen, params: p };
+  if (a?.tabKey) {
+    const { tab, ...rest } = p;
+    return { screen: a.screen, params: { ...rest, ...(tab ? { [a.tabKey]: tab } : {}), tab: a.tab } };
+  }
+  if (a) return { screen: a.screen, params: { tab: a.tab, ...p } };
+  const t = TAB_ALIASES[screen]?.[p.tab];
+  if (t) return { screen: t.screen, params: { ...p, tab: t.tab } };
+  return { screen, params: p };
 }
 
 

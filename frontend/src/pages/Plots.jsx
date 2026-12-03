@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import QgisButton from "../components/QgisButton.jsx";
+import Fotolenta from "../components/Fotolenta.jsx";
 import { api, API_BASE_URL } from "../api/client.js";
 import { pollTask } from "../hooks/useTaskPolling.js";
 import Card from "../components/Card.jsx";
@@ -16,7 +18,9 @@ import KonturBlock from "../components/KonturBlock.jsx";
 import { useLegendy } from "../hooks/useLegendy.js";
 import { useCan } from "../auth.jsx";
 import StoronnyayaBlock from "../components/StoronnyayaBlock.jsx";
+import KartaPometkaBlock from "../components/KartaPometkaBlock.jsx";
 import HvorostBlock from "../components/HvorostBlock.jsx";
+import KnigaLvlrBlock from "../components/KnigaLvlrBlock.jsx";
 import OsvoenieBadge from "../components/OsvoenieBadge.jsx";
 import { useScreenParam } from "../nav.js";
 import DelyankaNav, { EtapBadge } from "../components/DelyankaNav.jsx";
@@ -530,11 +534,10 @@ function ActivateDelyankaModal({ open, onClose, onActivated, delyankaId, initial
           </p>
         )}
         <TextField label="№ лесорубочного билета" value={nomer} onChange={(e) => setNomer(e.target.value)} />
-        <TextField
+        <DateField
           label="Дата лесорубочного билета"
-          placeholder="ДД.ММ.ГГГГ"
           value={data}
-          onChange={(e) => setData(normalizeDateInput(e.target.value))}
+          onChange={(v) => setData(normalizeDateInput(v))}
         />
         <p className="text-[12.5px] text-muted-2 -mb-2">Сроки из билета — по ним Инспекция считает срок акта и шлёт напоминания:</p>
         <div className="grid grid-cols-2 gap-3">
@@ -883,11 +886,21 @@ function PlotDetail({ delyankaId, onListChanged }) {
 
   const handleDelete = async () => {
     const name = delyanka?.nazvanie || `делянку №${delyankaId}`;
-    if (!window.confirm(`Удалить ${name} вместе со всеми выделами и нарядами? Она попадёт в «Корзину» (Прочее → Корзина), оттуда её можно вернуть в течение 30 дней.`)) return;
+    // Разбор 09.11.2026: без «Вы уверены?» — удаление сразу, а в
+    // уведомлении 10 секунд кнопка «↩ Вернуть» (и 30 дней — Корзина).
     setBusyAction("delete");
     try {
-      await api.delete(`/delyanki/${delyankaId}`);
-      toast.show({ tone: "success", title: "Делянка удалена", description: "Вернуть можно в «Корзине» 30 дней" });
+      const res = await api.delete(`/delyanki/${delyankaId}`);
+      toast.show({
+        tone: "success", title: "Делянка удалена", description: "Вернуть можно в «Корзине» 30 дней",
+        duration: 10000,
+        action: res?.korzina_id ? {
+          label: "↩ Вернуть",
+          onClick: () => api.post(`/korzina/${res.korzina_id}/restore`)
+            .then(() => { toast.show({ tone: "success", title: "Вернул на место" }); onListChanged(true); })
+            .catch((e) => toast.show({ tone: "danger", title: "Не удалось вернуть", description: e.message })),
+        } : undefined,
+      });
       onListChanged(true);
     } catch (e) {
       toast.show({ tone: "danger", title: "Не удалось удалить", description: e.message });
@@ -940,6 +953,8 @@ function PlotDetail({ delyankaId, onListChanged }) {
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <QgisButton tip="delyanka" id={delyanka.id} kvartal={items[0]?.kvartal} vydel={items[0]?.vydel}
+              lesnichestvo={items[0]?.lesnichestvo} nazvanie={delyanka.nazvanie} />
             {/* Перекрёстные переходы — ряд DelyankaNav под заголовком
                 (Расход · Инспекция · Документы), шаг 4 разбора 03.11.2026. */}
             {delyanka.status === "активна" && can("delyanka.edit") && (
@@ -981,12 +996,17 @@ function PlotDetail({ delyankaId, onListChanged }) {
         </div>
 
         <GotovnostChecklist delyanka={delyanka} items={items} documents={documents} />
+        <Fotolenta delyankaId={delyanka.id} />
 
         {/* Сторонняя заготовка — та же галочка, что в Инспекции. */}
         {delyanka.status !== "черновик" && (can("inspection.edit") || delyanka.storonnyaya) && (
           <StoronnyayaBlock row={{ id: delyanka.id }} onChanged={() => { load(); onListChanged(); }} />
         )}
         {delyanka.status !== "черновик" && can("inspection.edit") && <HvorostBlock delyankaId={delyanka.id} />}
+        {/* На картах: скрыть с QGIS и телефона, пометка «лесные культуры». */}
+        <KartaPometkaBlock delyankaId={delyanka.id} />
+        {/* Книга учёта площадей ЛВ и ЛР: в книге ли делянка, своя или чужая. */}
+        <KnigaLvlrBlock delyankaId={delyanka.id} canEdit={can("lesokultury.edit")} />
 
         <Modal open={!!chastiItem} onClose={() => setChastiItem(null)} title="Площадь по выделам" size="lg">
           {chastiItem && (
@@ -1177,11 +1197,10 @@ function PlotDetail({ delyankaId, onListChanged }) {
                   value={form.listok_obnaruzhil_fio}
                   onChange={setField("listok_obnaruzhil_fio")}
                 />
-                <TextField
+                <DateField
                   label="Обнаружил, дата"
-                  placeholder="ДД.ММ.ГГГГ"
                   value={form.listok_obnaruzhil_data}
-                  onChange={setField("listok_obnaruzhil_data")}
+                  onChange={(v) => setField("listok_obnaruzhil_data")({ target: { value: v } })}
                 />
               </div>
               <div className="grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
@@ -1195,11 +1214,10 @@ function PlotDetail({ delyankaId, onListChanged }) {
                   value={form.listok_proveril_fio}
                   onChange={setField("listok_proveril_fio")}
                 />
-                <TextField
+                <DateField
                   label="Проверил, дата"
-                  placeholder="ДД.ММ.ГГГГ"
                   value={form.listok_proveril_data}
-                  onChange={setField("listok_proveril_data")}
+                  onChange={(v) => setField("listok_proveril_data")({ target: { value: v } })}
                 />
               </div>
               <div className="grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(220px,1fr))]">
@@ -1350,12 +1368,13 @@ export default function Plots() {
   const [tolkoDubli, setTolkoDubli] = useState(false);
   const searchRef = React.useRef(null);
 
-  // «/» или Ctrl+K — сразу в поиск.
+  // «/» — сразу в поиск (Ctrl+K теперь общий поиск по всему сайту, 04.11.2026).
+  // Только когда экран виден: вкладки остаются смонтированными.
   useEffect(() => {
     const h = (e) => {
       const tag = (e.target?.tagName || "").toLowerCase();
       const vPole = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
-      if ((e.key === "/" && !vPole) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+      if (e.key === "/" && !vPole && searchRef.current?.offsetParent) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -1450,7 +1469,7 @@ export default function Plots() {
                 ×
               </button>
             ) : (
-              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-muted-2 border border-border rounded px-1" title="Нажмите / или Ctrl+K, чтобы искать">/</span>
+              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-muted-2 border border-border rounded px-1" title="Нажмите /, чтобы искать здесь; Ctrl+K — поиск по всему сайту">/</span>
             )}
           </div>
           <div className="flex flex-wrap gap-1">

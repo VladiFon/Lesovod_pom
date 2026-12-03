@@ -58,8 +58,22 @@ def init_db() -> None:
         # пробные площади на карте (26.10.2026)
         from app import proby_karta
         proby_karta.ensure_schema(conn)
+        # лесные дороги для маршрутов в приложении (12.11.2026)
+        from app import lesnye_dorogi
+        lesnye_dorogi.ensure_schema(conn)
+        # пометки лесосек на картах: «скрыть с карт», «лесные культуры» (12.11.2026)
+        from app import karta_pometki
+        karta_pometki.ensure_schema(conn)
         from app import korzina
         korzina.ensure_schema(conn)
+        # исполнители старых записей журнала → ссылки на справочник
+        # (карточка человека, 04.11.2026)
+        try:
+            from app import uhody_vypolnenie, raboty_sotrudnika
+            uhody_vypolnenie.ensure(conn)
+            raboty_sotrudnika.zapolnit_ssylki(conn)
+        except Exception:  # noqa: BLE001 — не мешать старту сервера
+            pass
     finally:
         conn.close()
 

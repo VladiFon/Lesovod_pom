@@ -24,11 +24,13 @@
 экран как раз для них и делался, поэтому переведено на
 require_office_or_master, как и у остальных мобильных экранов
 руководителей.)"""
+import json
 import re
 from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app import legacy_bridge  # noqa: F401 — обязателен до import webext
@@ -38,6 +40,7 @@ from app.auth import require_office_or_master
 from app.database import get_conn
 from app import storonnyaya
 from app import raboty_sotrudnika
+from app import tabel_mesyac
 
 router = APIRouter(prefix="/api/tabel", tags=["tabel"])
 
@@ -70,6 +73,7 @@ def create_vid_raboty(
 @router.get("/lesokultury-uchastki")
 def list_lesokultury_uchastki_for_picker(
     search: Optional[str] = None,
+    vse: bool = False,
     user=Depends(require_office_or_master), conn=Depends(get_conn),
 ) -> list[dict]:
     """Тот же принцип и источник, что GET /api/work-plan/lesokultury-uchastki
@@ -77,7 +81,45 @@ def list_lesokultury_uchastki_for_picker(
     чтобы права экрана "Табель" не были завязаны на право экрана "План
     работ" (даже если сейчас у них один и тот же круг ролей)."""
     import db as legacy_db  # локальный импорт, как в остальных роутерах — после legacy_bridge
-    return legacy_db.get_lesokultury_uchastki(conn, include_spisannye=False, search=search)
+    # vse=1 — показать и переведённые/списанные (переключатель в окне выбора)
+    return legacy_db.get_lesokultury_uchastki(conn, include_spisannye=vse, search=search)
+
+
+@router.get("/uhody-proby")
+def list_uhody_proby_for_picker(
+    search: Optional[str] = None,
+    vse: bool = False,
+    user=Depends(require_office_or_master), conn=Depends(get_conn),
+) -> list[dict]:
+    """Пробы рубок ухода — место работы в табеле (просьба Влада 09.11.2026):
+    где люди работают и делают уходы. По умолчанию — незакрытые (заложена /
+    в работе), vse=1 — и выполненные. Поиск «71/2», «кв 71», лесничество.
+    Пробы «хворост делянки» (delyanka_id) — не рубки ухода, не показываем."""
+    import db as legacy_db
+    from app import uhody_vypolnenie
+    uhody_vypolnenie.ensure(conn)
+    proby = [p for p in legacy_db.list_uhody_proby(conn) if not p.get("delyanka_id")]
+    if not vse:
+        proby = [p for p in proby if not p.get("completed_at")]
+    itogi = uhody_vypolnenie.kratko_vse(conn)
+    lesn = {}
+    for pid, dj in conn.execute("SELECT id, data_json FROM uhody_proby").fetchall():
+        try:
+            lesn[pid] = (json.loads(dj or "{}") or {}).get("lesnichestvo") or ""
+        except (ValueError, TypeError):
+            lesn[pid] = ""
+    out = []
+    for p in proby:
+        v = itogi.get(p["id"]) or {}
+        out.append({
+            "id": p["id"], "kvartal": p.get("kvartal"), "vydel": p.get("vydel"),
+            "lesnichestvo": lesn.get(p["id"], ""),
+            "ploshad_vydela": p.get("ploshad_vydela"), "ploshad_proby": p.get("ploshad_proby"),
+            "data_zamera": p.get("data_zamera"),
+            "zakryta": bool(p.get("completed_at")),
+            "sdelano_ga": v.get("sdelano_ga"), "ploshad": v.get("ploshad"),
+        })
+    return legacy_db.poisk_kv_vyd(out, search, ("kvartal", "vydel", "lesnichestvo"))[:200]
 
 
 def _check_date(data: str) -> str:
@@ -147,9 +189,11 @@ class TabelEntryIn(BaseModel):
     sotrudnik_id: int
     # Тот же набор, что CHECK в tabel_zapis: неверное значение — 422 с
     # понятным текстом, а не 500 от IntegrityError.
-    status: Literal["работал", "не работал", "больничный", "отпуск", "выходной"]
+    status: Literal["работал", "не работал", "больничный", "отпуск", "выходной", "ремонт", "командировка"]
     delyanka_item_id: Optional[int] = None
     lesokultury_uchastok_id: Optional[int] = None
+    # Проба рубок ухода — третий вид места работы (09.11.2026).
+    uhody_proba_id: Optional[int] = None
     vid_raboty_id: Optional[int] = None
     kommentariy: str = ""
 
@@ -193,3 +237,54 @@ def get_istoriya(sotrudnik_id: int, dney: int = Query(31, ge=1, le=366), do: Opt
                  user=Depends(require_office_or_master), conn=Depends(get_conn)) -> dict:
     """Где был и что делал человек за последние dney дней (по дням)."""
     return raboty_sotrudnika.istoriya(conn, sotrudnik_id, dney, _check_date(do) if do else None)
+
+
+# --------------------------------------------------------------------------- #
+#   Табель за месяц (app/tabel_mesyac.py, разбор сайта 09.11.2026 шаг 2)
+# --------------------------------------------------------------------------- #
+@router.get("/mesyac")
+def get_tabel_mesyac(ym: str, user=Depends(require_office_or_master), conn=Depends(get_conn)) -> dict:
+    """Сетка «люди × числа» за месяц ГГГГ-ММ с кодами Т-13 и итогами."""
+    try:
+        return tabel_mesyac.get_mesyac(conn, ym)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class MesyacZapolnitIn(BaseModel):
+    ym: str
+    sotrudnik_ids: list[int]
+    dni: list[int]
+    status: str = ""  # "" — стереть
+
+
+@router.post("/mesyac/zapolnit")
+def post_tabel_mesyac_zapolnit(body: MesyacZapolnitIn, user=Depends(require_office_or_master), conn=Depends(get_conn)) -> dict:
+    """Массово поставить статус людям на выбранные числа («протянул мышкой»)."""
+    try:
+        n = tabel_mesyac.zapolnit(conn, body.ym, body.sotrudnik_ids, body.dni, body.status, user["login"])
+        return {"sdelano": n, **tabel_mesyac.get_mesyac(conn, body.ym)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _organizaciya(conn) -> str:
+    try:
+        from app import kniga_lvlr
+        sv = kniga_lvlr.svoe(conn)
+        return " · ".join(x for x in (sv.get("leshoz"), sv.get("lesnichestvo")) if x)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+@router.get("/mesyac.xlsx")
+def get_tabel_mesyac_xlsx(ym: str, user=Depends(require_office_or_master), conn=Depends(get_conn)):
+    """Табель за месяц в Excel по образцу формы Т-13."""
+    try:
+        data = tabel_mesyac.xlsx(conn, ym, _organizaciya(conn))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return Response(
+        data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="tabel_{ym}.xlsx"'},
+    )

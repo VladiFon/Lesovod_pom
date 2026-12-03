@@ -51,6 +51,17 @@ def get_uchastok(uchastok_id: int, conn=Depends(get_conn), _user=Depends(get_cur
     return u
 
 
+@router.get("/uchastki/{uchastok_id}/svyazi")
+def get_uchastok_svyazi(uchastok_id: int, conn=Depends(get_conn), _user=Depends(get_current_user)):
+    """Пробы рубок ухода на этом участке / выделе и кто здесь работал
+    (app/svyazi.py, шаг 2 разбора «сайт разбросан», 04.11.2026)."""
+    from app import svyazi
+    out = svyazi.uchastok(conn, uchastok_id)
+    if out is None:
+        raise HTTPException(404, "Участок не найден")
+    return out
+
+
 def _proverit_vid_kultur(fields: Dict[str, Any]) -> None:
     if "vid_kultur" in fields:
         try:
@@ -83,11 +94,11 @@ def delete_uchastok(uchastok_id: int, conn=Depends(get_conn), _user=Depends(requ
         raise HTTPException(404, "Участок не найден")
     nazvanie = f"Кв. {u.get('kvartal') or '—'} / Выд. {u.get('vydel') or '—'}" + (f", {u.get('god_sozdaniya')} г." if u.get("god_sozdaniya") else "")
     snap = korzina.snapshot_uchastok(conn, uchastok_id)
-    korzina.polozhit(conn, "lesokultury_uchastok", uchastok_id, nazvanie,
+    korzina_id = korzina.polozhit(conn, "lesokultury_uchastok", uchastok_id, nazvanie,
                      snap, _user["login"])
     korzina.otvyazat(conn, snap)
     legacy_db.delete_lesokultury_uchastok(conn, uchastok_id)
-    return {"ok": True, "v_korzine": True}
+    return {"ok": True, "v_korzine": True, "korzina_id": korzina_id}
 
 
 class ObedinitIn(BaseModel):

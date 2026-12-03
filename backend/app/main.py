@@ -20,6 +20,15 @@ import config as legacy_config
 
 from app import signaly
 from app.database import get_connection, init_db
+from app.routers import chelovek as chelovek_router
+from app.routers import zhurnal as zhurnal_rabot_router
+from app.routers import poisk as poisk_router
+from app.routers import skhema as skhema_router
+from app.routers import kniga_lvlr as kniga_lvlr_router
+from app.routers import lk_proekty as lk_proekty_router
+from app.routers import putevye as putevye_router
+from app.routers import dorogi as dorogi_router
+from app.routers import karta as karta_router
 from app.routers import (
     ai_log,
     archive,
@@ -53,6 +62,7 @@ from app.routers import (
     notes,
     notifications,
     otsrochka,
+    otchety,
     proby,
     raskhod,
     settings as settings_router,
@@ -149,6 +159,7 @@ app.include_router(korzina_router.router)
 app.include_router(proby.router)
 app.include_router(zhdet.router)
 app.include_router(otsrochka.router)
+app.include_router(otchety.router)
 app.include_router(kvesty.router)
 app.include_router(tabel_igra.router)
 app.include_router(uhody_igra.router)
@@ -165,5 +176,13 @@ app.include_router(smena.web_router)
 app.include_router(tehnika.router)
 app.include_router(hvorost.router)
 app.include_router(igra_bot.router)
-app.include_router(lk_proekty.router)
+app.include_router(chelovek_router.router)
+app.include_router(zhurnal_rabot_router.router)
+app.include_router(poisk_router.router)
+app.include_router(skhema_router.router)
+app.include_router(kniga_lvlr_router.router)
+app.include_router(lk_proekty_router.router)
+app.include_router(putevye_router.router)
+app.include_router(dorogi_router.router)
+app.include_router(karta_router.router)
 app.include_router(automation_router.router)
