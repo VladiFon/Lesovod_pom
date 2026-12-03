@@ -22,6 +22,9 @@ import re
 from datetime import date, datetime
 from typing import Dict, List, Optional
 
+from app import legacy_bridge  # noqa: F401
+import db as legacy_db
+
 GRAFY = list(range(2, 30))
 CHAST_1 = list(range(1, 20))
 CHAST_2 = list(range(20, 30))
@@ -247,8 +250,12 @@ def _vydel(conn, lesnichestvo, kvartal, vydel) -> dict:
     q = ("SELECT v.tlu, v.tip_lesa, v.tip_obekta, v.tselevaya_poroda, v.ploshad, l.name "
          "FROM vydel v JOIN kvartal k ON k.id = v.kvartal_id JOIN lesnichestvo l ON l.id = k.lesnichestvo_id "
          "WHERE k.nomer = ? AND v.nomer = ?")
+    params = [int(kv), vyd]
     try:
-        rows = conn.execute(q, (int(kv), vyd)).fetchall()
+        clause, clause_params = legacy_db._taxation_version_clause(conn, "l")
+        q += clause
+        params.extend(clause_params)
+        rows = conn.execute(q, params).fetchall()
     except Exception:  # noqa: BLE001 — таксации может не быть в базе
         return {}
     if not rows:
