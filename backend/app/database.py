@@ -74,6 +74,10 @@ def init_db() -> None:
             raboty_sotrudnika.zapolnit_ssylki(conn)
         except Exception:  # noqa: BLE001 — не мешать старту сервера
             pass
+        # книга учёта площадей ЛВ и ЛР: колонка версии таксации + перенос
+        # старых строк на первую (старую) версию — до загрузки новой.
+        from app import kniga_lvlr
+        kniga_lvlr.ensure(conn)
     finally:
         conn.close()
 
