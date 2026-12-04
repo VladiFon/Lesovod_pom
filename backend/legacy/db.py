@@ -150,6 +150,10 @@ CREATE TABLE IF NOT EXISTS delyanka (
     data_gotovnosti TEXT,
     master_lesa_fio TEXT,
     brigadir_fio TEXT,
+    -- Версия таксации, по которой делянка заведена (снимок). Нужна, чтобы
+    -- добавление нового выдела в старую делянку после загрузки новой
+    -- таксации не подтягивало новые данные.
+    taxation_version_id INTEGER,
     status TEXT DEFAULT 'черновик',
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
@@ -880,6 +884,7 @@ def migrate_schema(conn):
         "data_gotovnosti": "TEXT",
         "master_lesa_fio": "TEXT",
         "brigadir_fio": "TEXT",
+        "taxation_version_id": "INTEGER",
         # Этап "Акты освидетельствования" — сроки берутся из лесорубочного
         # билета/технологической карты, но в МДО их нет и раньше нигде в
         # БД не хранились; вводятся вручную один раз в карточке делянки.
@@ -891,6 +896,17 @@ def migrate_schema(conn):
     for col, coltype in new_cols.items():
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE delyanka ADD COLUMN {col} {coltype}")
+    # Старые делянки заведены до появления версий — привязываем их к самой
+    # первой (старой) таксации, чтобы после загрузки новой они не менялись.
+    try:
+        first_version = conn.execute("SELECT MIN(id) FROM taxation_version").fetchone()
+        if first_version and first_version[0] is not None:
+            conn.execute(
+                "UPDATE delyanka SET taxation_version_id=? WHERE taxation_version_id IS NULL",
+                (int(first_version[0]),),
+            )
+    except sqlite3.Error:
+        pass
     existing_item_cols = {row[1] for row in conn.execute("PRAGMA table_info(delyanka_item)").fetchall()}
     # Новые поля для делянки: абрис + учёт выполнения работ лесорубом (для Viber/Telegram-бота)
     new_item_cols = {

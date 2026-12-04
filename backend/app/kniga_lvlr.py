@@ -19,6 +19,7 @@
 """
 import json
 import re
+import sqlite3
 from datetime import date, datetime
 from typing import Dict, List, Optional
 
@@ -108,6 +109,7 @@ CREATE TABLE IF NOT EXISTS kniga_lvlr (
     na_bumage_json TEXT NOT NULL DEFAULT '{}',
     primechanie TEXT,
     vid TEXT,
+    taxation_version_id INTEGER,
     created_at TEXT DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
@@ -131,6 +133,23 @@ def ensure(conn) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(kniga_lvlr)").fetchall()}
     if "vid" not in cols:  # 'spisanie' — из списания культур, 'zamazana' — замазана в книге
         conn.execute("ALTER TABLE kniga_lvlr ADD COLUMN vid TEXT")
+    if "taxation_version_id" not in cols:
+        # Версия таксации, по которой заполнена строка книги (снимок на момент
+        # внесения). Иначе после загрузки новой таксации старые строки начали
+        # бы «видеть» новые ТЛУ/типы леса в графе 8 и в расхождениях.
+        conn.execute("ALTER TABLE kniga_lvlr ADD COLUMN taxation_version_id INTEGER")
+        try:
+            old = conn.execute("SELECT MIN(id) FROM taxation_version").fetchone()
+        except sqlite3.Error:
+            old = None
+        if old and old[0] is not None:
+            # Все существующие строки заведены до появления версий — это
+            # самая первая (старая) таксация.
+            conn.execute(
+                "UPDATE kniga_lvlr SET taxation_version_id=? WHERE taxation_version_id IS NULL",
+                (int(old[0]),),
+            )
+        conn.commit()
     dcols = {r[1] for r in conn.execute("PRAGMA table_info(delyanka)").fetchall()}
     if dcols and "kniga_lvlr_mesto" not in dcols:
         # '' — по лесничеству/лесхозу; 'chuzhaya' — не вносить; 'svoya' — вносить всегда
@@ -241,8 +260,11 @@ def sohranit_nastroyki(conn, polya: dict) -> dict:
 # --------------------------------------------------------------------------- #
 #   Источники данных
 # --------------------------------------------------------------------------- #
-def _vydel(conn, lesnichestvo, kvartal, vydel) -> dict:
-    """Таксация выдела (ТЛУ, тип леса, вид земель, целевая порода)."""
+def _vydel(conn, lesnichestvo, kvartal, vydel, version_id=None) -> dict:
+    """Таксация выдела (ТЛУ, тип леса, вид земель, целевая порода).
+
+    version_id — версия таксации конкретной строки книги; если не указана,
+    берётся активная (для ещё не сохранённых строк / предпросмотра)."""
     kv = _num(kvartal)
     vyd = str(vydel or "").strip()
     if kv is None or not vyd:
@@ -252,9 +274,13 @@ def _vydel(conn, lesnichestvo, kvartal, vydel) -> dict:
          "WHERE k.nomer = ? AND v.nomer = ?")
     params = [int(kv), vyd]
     try:
-        clause, clause_params = legacy_db._taxation_version_clause(conn, "l")
-        q += clause
-        params.extend(clause_params)
+        if version_id is not None:
+            q += " AND l.version_id = ?"
+            params.append(int(version_id))
+        else:
+            clause, clause_params = legacy_db._taxation_version_clause(conn, "l")
+            q += clause
+            params.extend(clause_params)
         rows = conn.execute(q, params).fetchall()
     except Exception:  # noqa: BLE001 — таксации может не быть в базе
         return {}
@@ -397,7 +423,7 @@ def _grafy_kultur(u) -> Dict[int, str]:
     return {k: v for k, v in g.items() if v}
 
 
-def avto_iz_delyanki(conn, did) -> Dict[int, str]:
+def avto_iz_delyanki(conn, did, version_id=None) -> Dict[int, str]:
     d = _delyanka(conn, did)
     if d is None:
         return {}
@@ -425,7 +451,8 @@ def avto_iz_delyanki(conn, did) -> Dict[int, str]:
     tl = []
     for it in items:
         tlu = _vydel(conn, it.get("lesnichestvo"), it.get("kvartal"),
-                     re.split(r"[,\s]+", str(it.get("vydel") or "").strip())[0]).get("tlu") or ""
+                     re.split(r"[,\s]+", str(it.get("vydel") or "").strip())[0],
+                     version_id=version_id).get("tlu") or ""
         s = " / ".join(x for x in (str(it.get("tip_lesa") or "").strip(), tlu) if x)
         if s and s not in tl:
             tl.append(s)
@@ -447,12 +474,13 @@ def avto_iz_delyanki(conn, did) -> Dict[int, str]:
     return {k: v for k, v in g.items() if v}
 
 
-def avto_iz_uchastka(conn, uid) -> Dict[int, str]:
+def avto_iz_uchastka(conn, uid, version_id=None) -> Dict[int, str]:
     u = _uchastok(conn, uid)
     if u is None:
         return {}
     g: Dict[int, str] = {2: _mesto_uchastka(u)}
-    t = _vydel(conn, u.get("lesnichestvo"), u.get("kvartal"), u.get("vydel_staryy") or u.get("vydel"))
+    t = _vydel(conn, u.get("lesnichestvo"), u.get("kvartal"),
+               u.get("vydel_staryy") or u.get("vydel"), version_id=version_id)
     kat = str(u.get("kategoriya_ploshadi") or "").strip().lower()
     vid = next((v for v in VIDY_ZEMEL if v.split()[0][:6] in kat), "") if kat else ""
     if not vid and t.get("tip_obekta") and str(t["tip_obekta"]).lower() != "лес":
@@ -473,7 +501,7 @@ def spisanie_uchastka(u) -> Optional[dict]:
     return sp[-1] if sp else None
 
 
-def avto_iz_spisaniya(conn, uid) -> Dict[int, str]:
+def avto_iz_spisaniya(conn, uid, version_id=None) -> Dict[int, str]:
     """Списанные лесные культуры — новая строка книги: участок снова ждёт
     лесовосстановления (вид земель «погибшие лесные культуры»)."""
     u = _uchastok(conn, uid)
@@ -482,7 +510,8 @@ def avto_iz_spisaniya(conn, uid) -> Dict[int, str]:
     m = spisanie_uchastka(u) or {}
     d = m.get("dannye") or {}
     pl = _num(d.get("ploshad")) or _num(u.get("ploshad"))
-    t = _vydel(conn, u.get("lesnichestvo"), u.get("kvartal"), u.get("vydel_staryy") or u.get("vydel"))
+    t = _vydel(conn, u.get("lesnichestvo"), u.get("kvartal"),
+               u.get("vydel_staryy") or u.get("vydel"), version_id=version_id)
     tlu = u.get("tlu") or t.get("tlu") or ""
     g: Dict[int, str] = {2: _mesto_uchastka(u), 3: d.get("vid_zemel") or "погибшие лесные культуры",
                          4: " — ".join(x for x in (fmt(pl), tlu) if x)}
@@ -496,11 +525,20 @@ def privyazannyy_uchastok(conn, did) -> Optional[int]:
 
 
 def avto(conn, z: dict) -> Dict[int, str]:
-    """Что программа подставила бы в графы этой строки сейчас."""
+    """Что программа подставила бы в графы этой строки сейчас.
+
+    Для уже сохранённой строки берётся та версия таксации, при которой она
+    внесена (taxation_version_id) — иначе загрузка новой таксации «переписала»
+    бы графу 8 и расхождения у старых записей книги."""
+    version_id = z.get("taxation_version_id")
+    if version_id is not None:
+        version_id = int(version_id)
+    else:
+        version_id = legacy_db.get_active_taxation_version(conn)
     if z.get("vid") == VID_SPISANIE and z.get("uchastok_id"):
-        return avto_iz_spisaniya(conn, z["uchastok_id"])
+        return avto_iz_spisaniya(conn, z["uchastok_id"], version_id)
     if z.get("delyanka_id"):
-        g = avto_iz_delyanki(conn, z["delyanka_id"])
+        g = avto_iz_delyanki(conn, z["delyanka_id"], version_id)
         if z.get("uchastok_id") and z["uchastok_id"] != privyazannyy_uchastok(conn, z["delyanka_id"]):
             uu = _uchastok(conn, z["uchastok_id"])
             if uu:
@@ -508,7 +546,7 @@ def avto(conn, z: dict) -> Dict[int, str]:
                 g.update(_grafy_kultur(uu))
         return g
     if z.get("uchastok_id"):
-        return avto_iz_uchastka(conn, z["uchastok_id"])
+        return avto_iz_uchastka(conn, z["uchastok_id"], version_id)
     return {}
 
 
@@ -516,7 +554,7 @@ def avto(conn, z: dict) -> Dict[int, str]:
 #   Записи книги и их адрес на бумаге
 # --------------------------------------------------------------------------- #
 _COLS = ["id", "nomer", "god", "strok", "delyanka_id", "uchastok_id", "grafy_json", "na_bumage_json",
-         "primechanie", "created_at", "updated_at", "vid"]
+         "primechanie", "created_at", "updated_at", "vid", "taxation_version_id"]
 
 
 def _zapis(r) -> dict:
@@ -558,20 +596,22 @@ def sleduyushchiy_nomer(conn) -> int:
 
 def sozdat(conn, delyanka_id=None, uchastok_id=None, grafy=None, god=None, vid=None) -> dict:
     ensure(conn)
+    version_id = legacy_db.get_active_taxation_version(conn)
     if vid == VID_SPISANIE:
         if not uchastok_id:
             raise ValueError("Для списания нужен участок культур")
         if conn.execute("SELECT 1 FROM kniga_lvlr WHERE uchastok_id = ? AND vid = ?", (uchastok_id, vid)).fetchone():
             raise ValueError("Списание этого участка уже есть в книге")
-        g = avto_iz_spisaniya(conn, uchastok_id)
+        g = avto_iz_spisaniya(conn, uchastok_id, version_id)
         for k, v in (grafy or {}).items():
             if int(k) in GRAFY:
                 g[int(k)] = str(v or "").strip()
         nomer = sleduyushchiy_nomer(conn)
         cur = conn.execute(
-            "INSERT INTO kniga_lvlr(nomer, god, uchastok_id, vid, grafy_json) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO kniga_lvlr(nomer, god, uchastok_id, vid, grafy_json, taxation_version_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             (nomer, god or date.today().year, uchastok_id, vid,
-             json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False)))
+             json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False), version_id))
         conn.commit()
         return zapis(conn, cur.lastrowid)
     if delyanka_id and conn.execute("SELECT 1 FROM kniga_lvlr WHERE delyanka_id = ?", (delyanka_id,)).fetchone():
@@ -581,7 +621,8 @@ def sozdat(conn, delyanka_id=None, uchastok_id=None, grafy=None, god=None, vid=N
         raise ValueError("Этот участок культур уже есть в книге")
     g = {}
     if delyanka_id or uchastok_id:
-        g = avto(conn, {"delyanka_id": delyanka_id, "uchastok_id": uchastok_id})
+        g = avto(conn, {"delyanka_id": delyanka_id, "uchastok_id": uchastok_id,
+                        "taxation_version_id": version_id})
         if delyanka_id and not uchastok_id:
             uchastok_id = privyazannyy_uchastok(conn, delyanka_id)
     for k, v in (grafy or {}).items():
@@ -590,9 +631,10 @@ def sozdat(conn, delyanka_id=None, uchastok_id=None, grafy=None, god=None, vid=N
             g[k] = str(v or "").strip()
     nomer = sleduyushchiy_nomer(conn)
     cur = conn.execute(
-        "INSERT INTO kniga_lvlr(nomer, god, delyanka_id, uchastok_id, grafy_json) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO kniga_lvlr(nomer, god, delyanka_id, uchastok_id, grafy_json, taxation_version_id) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
         (nomer, god or date.today().year, delyanka_id, uchastok_id,
-         json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False)))
+         json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False), version_id))
     conn.commit()
     return zapis(conn, cur.lastrowid)
 

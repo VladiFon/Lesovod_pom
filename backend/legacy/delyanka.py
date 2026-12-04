@@ -9,7 +9,7 @@ import os
 import sqlite3
 
 from mdo_parser import parse_mdo
-from db import get_vydel_card
+from db import get_active_taxation_version, get_vydel_card
 from config import RESOURCE_DIR
 import akt_generator
 import listok_generator
@@ -37,11 +37,15 @@ DEFAULT_AKT_FIELDS = {
 }
 
 
-def _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=None):
+def _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=None, version_id=None):
     """Достаёт запас на га (x10, см. описание формата) и подстраховочно
     состав/возраст/полноту/тип леса/бонитет/происхождение из своей БД
-    таксации. Возвращает dict или None, если выдел не найден."""
-    card = get_vydel_card(conn, kvartal, vydel, lesnichestvo_name=lesnichestvo_hint)
+    таксации. Возвращает dict или None, если выдел не найден.
+
+    version_id — версия таксации; для новой делянки — активная, для
+    добавления выдела в уже существующую — та, с которой она заведена."""
+    card = get_vydel_card(conn, kvartal, vydel, lesnichestvo_name=lesnichestvo_hint,
+                          version_id=version_id)
     if not card:
         return None
     zapas_raw = card.get("zapas_na_ga") or ""
@@ -94,6 +98,7 @@ def create_delyanka_from_mdo(conn, rtf_paths, nazvanie=None, ask_vydel=None):
     MULTI_VYDEL_RE = re.compile(r"[,/+]|\bи\b", re.IGNORECASE)
     FIRST_NUMBER_RE = re.compile(r"\d+")
 
+    version_id = get_active_taxation_version(conn)
     items = []
     for rtf_path in rtf_paths:
         mdo = parse_mdo(rtf_path)
@@ -121,7 +126,8 @@ def create_delyanka_from_mdo(conn, rtf_paths, nazvanie=None, ask_vydel=None):
             # если пользователь нажал "Отмена" или оставил поле пустым —
             # main_vydel остаётся дефолтным (первое найденное число)
 
-        tax = _lookup_taxatsia(conn, mdo.get("kvartal"), main_vydel, mdo.get("lesnichestvo"))
+        tax = _lookup_taxatsia(conn, mdo.get("kvartal"), main_vydel, mdo.get("lesnichestvo"),
+                               version_id=version_id)
 
         item = {
             "lesxoz": mdo.get("lesxoz", ""),
@@ -160,13 +166,15 @@ def create_delyanka_from_mdo(conn, rtf_paths, nazvanie=None, ask_vydel=None):
 
     cur = conn.execute(
         """INSERT INTO delyanka (nazvanie, chleny_json, prichiny, vrediteli, meropriyatiya,
-                                  polnota_zhivyh, preduprezhdenie, krasnaya_kniga_meropriyatiya)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  polnota_zhivyh, preduprezhdenie, krasnaya_kniga_meropriyatiya,
+                                  taxation_version_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             nazvanie, json.dumps([], ensure_ascii=False),
             DEFAULT_AKT_FIELDS["prichiny"], DEFAULT_AKT_FIELDS["vrediteli"],
             DEFAULT_AKT_FIELDS["meropriyatiya"], DEFAULT_AKT_FIELDS["polnota_zhivyh"],
             DEFAULT_AKT_FIELDS["preduprezhdenie"], DEFAULT_AKT_FIELDS["krasnaya_kniga_meropriyatiya"],
+            version_id,
         ),
     )
     delyanka_id = cur.lastrowid
@@ -239,12 +247,15 @@ def create_delyanka_manual(conn, nazvanie, kvartal, vydel, lesnichestvo=None):
     телефона, ничем не отличалась от заведённой через импорт файла.
 
     Возвращает id новой делянки (delyanka.id)."""
-    taxatsia = _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=lesnichestvo) or {}
+    version_id = get_active_taxation_version(conn)
+    taxatsia = _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=lesnichestvo,
+                               version_id=version_id) or {}
     lesnichestvo_final = lesnichestvo or taxatsia.get("lesnichestvo") or ""
 
     cur = conn.execute(
-        "INSERT INTO delyanka (nazvanie, status) VALUES (?, 'черновик')",
-        (nazvanie,),
+        "INSERT INTO delyanka (nazvanie, status, taxation_version_id) "
+        "VALUES (?, 'черновик', ?)",
+        (nazvanie, version_id),
     )
     delyanka_id = cur.lastrowid
     conn.execute(
@@ -296,15 +307,18 @@ def create_delyanka_from_geometry(conn, nazvanie, geom_geojson, kvartal=None,
     менять не пришлось.
 
     Возвращает id новой делянки (delyanka.id)."""
+    version_id = get_active_taxation_version(conn)
     taxatsia = {}
     if kvartal and vydel:
-        taxatsia = _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=lesnichestvo) or {}
+        taxatsia = _lookup_taxatsia(conn, kvartal, vydel, lesnichestvo_hint=lesnichestvo,
+                                    version_id=version_id) or {}
     lesnichestvo_final = lesnichestvo or taxatsia.get("lesnichestvo") or ""
     ploshad_final = ploshad if ploshad is not None else taxatsia.get("ploshad")
 
     cur = conn.execute(
-        "INSERT INTO delyanka (nazvanie, status) VALUES (?, 'черновик')",
-        (nazvanie,),
+        "INSERT INTO delyanka (nazvanie, status, taxation_version_id) "
+        "VALUES (?, 'черновик', ?)",
+        (nazvanie, version_id),
     )
     delyanka_id = cur.lastrowid
     conn.execute(

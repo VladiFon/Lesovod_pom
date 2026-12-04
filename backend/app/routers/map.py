@@ -756,11 +756,19 @@ def create_delyanka_from_qgis(body: DelyankaIzQgis, token: str, conn=Depends(get
     if not kv:
         raise HTTPException(400, "Нужен номер квартала")
     if body.delyanka_id is not None:
-        d = conn.execute("SELECT nazvanie FROM delyanka WHERE id = ?", (body.delyanka_id,)).fetchone()
+        d = conn.execute(
+            "SELECT nazvanie, taxation_version_id FROM delyanka WHERE id = ?",
+            (body.delyanka_id,),
+        ).fetchone()
         if d is None:
             raise HTTPException(404, "Делянка не найдена")
-        delyanka_id, nazvanie = body.delyanka_id, d[0]
-        tax = delyanka_store._lookup_taxatsia(conn, kv, vd, lesnichestvo_hint=lesnichestvo) or {}
+        delyanka_id, nazvanie, d_ver = body.delyanka_id, d[0], d[1]
+        # Новый выдел в уже существующую делянку берёт ТУ ЖЕ версию таксации,
+        # с которой она заведена, — иначе после загрузки новой таксации
+        # старые делянки начали бы получать новые данные.
+        tax = delyanka_store._lookup_taxatsia(
+            conn, kv, vd, lesnichestvo_hint=lesnichestvo, version_id=d_ver,
+        ) or {}
         poryadok = conn.execute("SELECT COALESCE(MAX(poryadok), 0) + 1 FROM delyanka_item WHERE delyanka_id = ?",
                                 (delyanka_id,)).fetchone()[0]
         item_id = conn.execute(

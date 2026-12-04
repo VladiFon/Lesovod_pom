@@ -179,6 +179,7 @@ def _taxation_ploshad(conn, lesnichestvo: str) -> Dict[Tuple[str, str], str]:
         rows = conn.execute(
             "SELECT l.name, k.nomer, v.nomer, v.ploshad FROM vydel v "
             "JOIN kvartal k ON k.id = v.kvartal_id JOIN lesnichestvo l ON l.id = k.lesnichestvo_id"
+            " WHERE 1=1"
             + clause,
             clause_params,
         ).fetchall()
