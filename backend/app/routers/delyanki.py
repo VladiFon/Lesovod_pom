@@ -371,6 +371,45 @@ def download_skhema_docx(item_id: int, conn=Depends(get_conn), _user=Depends(get
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
+def _get_item_full(conn, item_id: int):
+    row = conn.execute("SELECT * FROM delyanka_item WHERE id=?", (item_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Выдел делянки не найден")
+    cols = [d[1] for d in conn.execute("PRAGMA table_info(delyanka_item)").fetchall()]
+    item = dict(zip(cols, row))
+    delyanka = conn.execute("SELECT * FROM delyanka WHERE id=?", (item["delyanka_id"],)).fetchone()
+    dcols = [d[1] for d in conn.execute("PRAGMA table_info(delyanka)").fetchall()]
+    d = dict(zip(dcols, delyanka)) if delyanka else {}
+    return item, d
+
+
+@router.get("/items/{item_id}/perechet.docx")
+def download_perechet_docx(item_id: int, conn=Depends(get_conn), _user=Depends(get_current_user)):
+    """Вариант A: ведомость перечета (DOCX-шаблон), заполненная из МДО/делянки."""
+    from app import perechet_doc
+    from urllib.parse import quote
+
+    item, d = _get_item_full(conn, item_id)
+    data = perechet_doc.build_docx(item, d)
+    name = f"Перечетная_ведомость_кв{item.get('kvartal') or ''}_в{item.get('vydel') or ''}.docx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+@router.get("/items/{item_id}/perechet-blank.pdf")
+def download_perechet_blank_pdf(item_id: int, conn=Depends(get_conn), _user=Depends(get_current_user)):
+    """Вариант B: ведомость перечета, напечатанная поверх скана бланка (PDF)."""
+    from app import perechet_doc
+    from urllib.parse import quote
+
+    item, d = _get_item_full(conn, item_id)
+    blank = Path(__file__).resolve().parent.parent / "shablony" / perechet_doc.BLANK_PDF_NAME
+    data = perechet_doc.build_pdf_overlay(item, d, blank_pdf_path=str(blank))
+    name = f"Перечетная_ведомость_кв{item.get('kvartal') or ''}_в{item.get('vydel') or ''}_на_бланке.pdf"
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
 # Собственный контур лесосеки (delyanka_item.geom_geojson, WGS84): из QGIS,
 # JSON «Лесного стража» или сохранённый из абриса. На карте лесосека тогда
 # рисуется им, а абрис открывается с ним вместо примера.
