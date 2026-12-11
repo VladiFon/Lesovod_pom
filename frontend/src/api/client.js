@@ -143,3 +143,38 @@ export const api = {
 };
 
 export { ApiError, BASE_URL as API_BASE_URL };
+
+
+/**
+ * Скачивание файла с авторизацией (Authorization: Bearer).
+ * Нужен вместо обычной <a href>, т.к. прямой переход браузера не шлёт заголовок.
+ */
+export async function downloadFile(path, filename) {
+  const token = getToken();
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE_URL}${path}`, { headers });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      try {
+        const data = await res.json();
+        message = data.detail || data.message || message;
+      } catch { /* ignore */ }
+    } else {
+      const text = await res.text().catch(() => "");
+      if (text) message = text;
+    }
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "download";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
