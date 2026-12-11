@@ -1088,6 +1088,25 @@ function PlotDetail({ delyankaId, onListChanged }) {
                       >
                         {it.abris_image_path ? "Открыть/перерисовать" : "Нарисовать"}
                       </button>
+
+                      <a
+                        href={`${API_BASE_URL}/delyanki/items/${it.id}/perechet.docx`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1"
+                        title="Вариант A: DOCX-шаблон ведомости перечета (заполнен из МДО)"
+                      >
+                        Перечёт (DOCX)
+                      </a>
+                      <a
+                        href={`${API_BASE_URL}/delyanki/items/${it.id}/perechet-blank.pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1"
+                        title="Вариант B: печать данных поверх скана бланка (PDF)"
+                      >
+                        Перечёт (на бланке PDF)
+                      </a>
                     </td>
                   </tr>
                 ))}
