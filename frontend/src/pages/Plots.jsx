@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import QgisButton from "../components/QgisButton.jsx";
 import Fotolenta from "../components/Fotolenta.jsx";
-import { api, API_BASE_URL, downloadFile } from "../api/client.js";
+import { api, API_BASE_URL, getToken } from "../api/client.js";
 import { pollTask } from "../hooks/useTaskPolling.js";
 import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
@@ -1089,20 +1089,24 @@ function PlotDetail({ delyankaId, onListChanged }) {
                         {it.abris_image_path ? "Открыть/перерисовать" : "Нарисовать"}
                       </button>
 
-                      <button
-                        onClick={() => downloadFile(`/delyanki/items/${it.id}/perechet.docx`, `Перечетная_ведомость_кв${it.kvartal || ''}_в${it.vydel || ''}.docx`).catch((e) => toast(e.message, "error"))}
-                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1"
+                      <a
+                        href={`${API_BASE_URL}/delyanki/items/${it.id}/perechet.docx?token=${encodeURIComponent(getToken() || "")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1 inline-block"
                         title="Вариант A: DOCX-шаблон ведомости перечета (заполнен из МДО)"
                       >
                         Перечёт (DOCX)
-                      </button>
-                      <button
-                        onClick={() => downloadFile(`/delyanki/items/${it.id}/perechet-blank.pdf`, `Перечетная_ведомость_кв${it.kvartal || ''}_в${it.vydel || ''}_на_бланке.pdf`).catch((e) => toast(e.message, "error"))}
-                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1"
+                      </a>
+                      <a
+                        href={`${API_BASE_URL}/delyanki/items/${it.id}/perechet-blank.pdf?token=${encodeURIComponent(getToken() || "")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[12px] font-semibold text-ocean bg-surface-alt hover:bg-hover border border-border rounded-lg px-2.5 py-1 inline-block"
                         title="Вариант B: печать данных поверх скана бланка (PDF)"
                       >
                         Перечёт (на бланке PDF)
-                      </button>
+                      </a>
                     </td>
                   </tr>
                 ))}

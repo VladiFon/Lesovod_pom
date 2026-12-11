@@ -24,6 +24,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Mm, Pt
 
 BLANK_PDF_NAME = "perechetnaya_vedomost_blank.pdf"
+TEMPLATE_DOCX_NAME = "perechetnaya_vedomost_template.docx"
 PORODY = ["Сосна", "Ель", "Дуб", "Береза", "Осина", "Ольха", "Клен", "Прочие"]
 
 def _set_font(run, size=9, bold=False, italic=False, underline=False):
@@ -173,15 +174,30 @@ def collect_data(item: Dict[str, Any], delyanka: Optional[Dict[str, Any]] = None
     poroda_volumes = mdo.get("poroda_volumes") or {}
     poroda_order = mdo.get("poroda_order") or list(poroda_volumes.keys())
 
+    # не эксплуатационная = общая - эксплуатационная (в МДО хранится эксплуатационная)
+    pl_neekspl = pick("ploshad_neekspluatatsionnaya")
+    if not pl_neekspl and pl_obsh and pl_ekspl:
+        try:
+            val = float(str(pl_obsh).replace(",", ".")) - float(str(pl_ekspl).replace(",", "."))
+            pl_neekspl = str(int(val)) if abs(val - round(val)) < 1e-6 else f"{val:.2f}".rstrip("0").rstrip(".")
+        except Exception:
+            pl_neekspl = ""
+
+    delyanka_nomer = pick("delyanka_nomer", "nomer_delyanki", "delyanka", default=vydel)
+
     return {
         "lesxoz": lesxoz,
         "lesnichestvo": lesnichestvo,
         "kvartal": kvartal,
         "vydel": vydel,
+        "delyanka_nomer": delyanka_nomer,
         "lesoseka": lesoseka,
+        "lesoseka_nomer": lesoseka,
         "god_rubki": god_rubki,
         "ploshad_obshaya": pl_obsh,
+        "ploshad": pl_obsh,
         "ploshad_ekspluatatsionnaya": pl_ekspl,
+        "ploshad_neekspl": pl_neekspl,
         "kategoriya_lesov": kategoriya,
         "tip_lesa": tip_lesa,
         "poroda_preobladayushchaya": poroda_preobl,
@@ -189,6 +205,7 @@ def collect_data(item: Dict[str, Any], delyanka: Optional[Dict[str, Any]] = None
         "vozrast": vozrast,
         "sostav": sostav,
         "sostoyanie_nasazhdeniya": sostoyanie,
+        "sostoyanie": sostoyanie,
         "vid_rubki": vid_rubki,
         "sposob_rubki": sposob_rubki,
         "razryad_taks": razryad,
@@ -201,9 +218,57 @@ def collect_data(item: Dict[str, Any], delyanka: Optional[Dict[str, Any]] = None
     }
 
 
-def build_docx(item: Dict[str, Any], delyanka: Optional[Dict[str, Any]] = None) -> bytes:
-    """Вариант A: DOCX-документ с полями как в ведомости перечета."""
+def _replace_in_paragraph(paragraph, mapping: Dict[str, str]) -> None:
+    """Заменяет {{ключ}} на значения. Работает по run'ам (сохраняет формат),
+    а также умеет склеивать плейсхолдер, разорванный по run'ам."""
+    if not paragraph.runs:
+        return
+    # простая замена внутри одного run
+    for run in paragraph.runs:
+        for k, v in mapping.items():
+            ph = "{{" + k + "}}"
+            if ph in run.text:
+                run.text = run.text.replace(ph, v)
+    # если плейсхолдер разорван по run'ам — склеиваем через общий текст
+    full = "".join(r.text for r in paragraph.runs)
+    if "{{" not in full:
+        return
+    replaced = full
+    for k, v in mapping.items():
+        replaced = replaced.replace("{{" + k + "}}", v)
+    if replaced == full:
+        return
+    # записываем в первый run, остальные очищаем (сохраняем стиль первого)
+    paragraph.runs[0].text = replaced
+    for r in paragraph.runs[1:]:
+        r.text = ""
+
+
+def _fill_template_docx(template_path: str, mapping: Dict[str, str]) -> bytes:
+    doc = Document(template_path)
+    for p in doc.paragraphs:
+        _replace_in_paragraph(p, mapping)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    _replace_in_paragraph(p, mapping)
+    bio = io.BytesIO()
+    doc.save(bio)
+    return bio.getvalue()
+
+
+def build_docx(item: Dict[str, Any], delyanka: Optional[Dict[str, Any]] = None, template_path: Optional[str] = None) -> bytes:
+    """Вариант A: DOCX по точному шаблону (текстовые плейсхолдеры)."""
     data = collect_data(item, delyanka)
+    mapping = {k: (_v(v) if not isinstance(v, (dict, list)) else "") for k, v in data.items()}
+
+    if template_path is None:
+        template_path = str(Path(__file__).resolve().parent / "shablony" / TEMPLATE_DOCX_NAME)
+    if Path(template_path).exists():
+        return _fill_template_docx(template_path, mapping)
+
+    # fallback: прежняя генерация, если шаблон не найден
     doc = Document()
 
     section = doc.sections[0]

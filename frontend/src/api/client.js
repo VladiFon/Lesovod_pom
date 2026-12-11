@@ -20,7 +20,7 @@ class ApiError extends Error {
   }
 }
 
-function getToken() {
+export function getToken() {
   return localStorage.getItem("lesovod_token");
 }
 
