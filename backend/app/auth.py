@@ -29,7 +29,7 @@ import os
 import hmac
 from typing import Optional
 
-from fastapi import Depends, HTTPException, Header
+from fastapi import Depends, HTTPException, Header, Query
 
 from app import legacy_bridge  # noqa: F401 — обязателен до import webext
 import config
@@ -63,17 +63,16 @@ def _map_import_user_from_token(token: str) -> Optional[dict]:
 
 def get_current_user_optional(
     authorization: Optional[str] = Header(default=None),
+    token_q: Optional[str] = Query(default=None, alias="token"),
     conn=Depends(get_conn),
 ):
-    """Возвращает dict пользователя, если передан валидный Bearer-токен,
-    иначе None (не кидает 401) — для эндпоинтов, где авторизация опциональна
-    (например, чтобы response включал "кто сейчас смотрит", не требуя
-    логина). Сначала пробует токен QGIS-моста (сравнение со строкой из
-    переменной окружения, без похода в БД); если не совпал — обычная проверка
-    через таблицу sessions, как и раньше."""
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    token = authorization[len("Bearer "):].strip()
+    """Возвращает dict пользователя, если передан валидный Bearer-токен (или ?token= для прямого скачивания файла),
+    иначе None (а не 401)."""
+    token = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[len("Bearer "):].strip()
+    if not token and token_q:
+        token = token_q.strip()
     if not token:
         return None
     map_import_user = _map_import_user_from_token(token)
