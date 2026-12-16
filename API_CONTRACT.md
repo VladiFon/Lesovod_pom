@@ -26,7 +26,11 @@ Android передаёт строки login и pin в `POST /api/auth/worker-log
 
 В RawReportIn обязательны строки telegram_id и tip_raboty. Необязательны kvartal, список строк vydels, photo_path, opisanie, координаты lat и lon, целочисленные delyanka_id и lesokultury_uchastok_id. Сохраняй различие между отдельными именованными координатами отчёта и массивом точек трека.
 
-Для обновления Android клиент читает `GET /app/version.json`. Поле version_code должно соответствовать versionCode сборки, apk_url указывает на APK. [Манифест](frontend/public/app/version.json) копируется при сборке Vite. Сам APK размещается отдельно согласно [инструкции](deploy/README.md).
+## Обновление приложений
+
+[LesovodMobile 0.21.1](https://github.com/VladiFon/LesovodMobile/blob/v0.21.1/app/src/main/java/com/lesovod/mobile/data/update/AppUpdateManager.kt) сравнивает версию с последним выпуском GitHub. Кубатурник 1.1.0 отбирает свои выпуски с префиксом kubaturnik-v. Не назначать их последним выпуском основного приложения. [Серверный манифест](frontend/public/app/version.json) относится к старой схеме. Сохранять его до проверки установленных клиентов.
+
+Дополнительный запрос GET /api/izdanie отсутствует в выбранной версии сервера. Android при ответе 404 использует режим лесничества. Отдельную линию «Лесопункт» из PR №49 нужно проверять отдельно от основных вызовов Retrofit.
 
 ## Обмен с QGIS
 
