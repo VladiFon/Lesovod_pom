@@ -511,7 +511,7 @@ function ImportMdoModal({ open, onClose, onImported }) {
             });
             return (
               <div key={idx} className="rounded-md border border-border p-2 flex flex-col gap-2">
-                <div className="text-xs font-semibold">{c.existing_nazvanie || `Делянка №${c.existing_delyanka_id}`}</div>
+                    <div className="text-xs font-semibold">Хворост из графы «неликвид» — добавить в расход/ЕГАИС:</div>
                 {fields.map((f) => (
                   <label key={f.key} className="flex items-start gap-2 text-xs">
                     <input type="checkbox" checked={!!sel[f.key]} onChange={(e) => setConflictSel({ ...conflictSel, [idx]: { ...sel, [f.key]: e.target.checked } })} />
@@ -549,8 +549,7 @@ function ImportMdoModal({ open, onClose, onImported }) {
             );
           })}
         </div>
-      )}
-      </Modal>
+      )}      </Modal>
       <VydelChoiceModal
         open={!!vydelChoice}
         candidates={vydelChoice?.candidates || []}
@@ -568,6 +567,7 @@ function ImportMdoModal({ open, onClose, onImported }) {
  * же потом сами подставляются в Акт освидетельствования (генератор читает
  * их прямо с делянки, отдельно вводить в Inspection не нужно). */
 
+
 function HozSekciyaBlock({ delyanka, onSaved }) {
   const toast = useToast();
   const [value, setValue] = useState(delyanka?.hoz_sekciya || "");
@@ -582,10 +582,10 @@ function HozSekciyaBlock({ delyanka, onSaved }) {
     try {
       await api.patch(`/delyanki/${delyanka.id}`, { hoz_sekciya: next || null });
       setValue(next || "");
-      toast.show({ tone: "success", title: next ? `???. ??????: ${next}` : "???. ?????? ?????" });
+      toast.show({ tone: "success", title: next ? `\u0425\u043e\u0437. \u0441\u0435\u043a\u0446\u0438\u044f: ${next}` : "\u0425\u043e\u0437. \u0441\u0435\u043a\u0446\u0438\u044f \u0441\u043d\u044f\u0442\u0430" });
       onSaved?.();
     } catch (e) {
-      toast.show({ tone: "danger", title: "?? ??????? ????????? ???. ??????", description: e.message });
+      toast.show({ tone: "danger", title: "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0445\u043e\u0437. \u0441\u0435\u043a\u0446\u0438\u044e", description: e.message });
     } finally {
       setBusy(false);
     }
@@ -606,19 +606,19 @@ function HozSekciyaBlock({ delyanka, onSaved }) {
     <div className="rounded-xl border border-line p-4" style={{ background: "linear-gradient(180deg, #fbfdfb 0%, #f6faf7 100%)" }}>
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-muted)" }}>???. ??????</div>
+          <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-muted)" }}>{"\u0425\u043e\u0437. \u0441\u0435\u043a\u0446\u0438\u044f"}</div>
           <div className="mt-1 text-sm" style={{ color: "var(--color-ink)" }}>
-            ??????? ??? ?????: <b>??????</b> ??? <b>?????????</b>. ?????????? ????????????.
+            {"\u041e\u0442\u043c\u0435\u0442\u043a\u0430 \u0434\u043b\u044f \u0443\u0447\u0451\u0442\u0430: "}<b>{"\u0431\u044e\u0434\u0436\u0435\u0442"}</b>{" \u0438\u043b\u0438 "}<b>{"\u0445\u043e\u0437\u0440\u0430\u0441\u0447\u0451\u0442"}</b>{". \u0412\u044b\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c."}
           </div>
         </div>
         <div className="text-xs" style={{ color: "var(--color-muted)" }}>
-          ???????: <b style={{ color: "var(--color-ink)" }}>{value || "?? ???????"}</b>
+          {"\u0422\u0435\u043a\u0443\u0449\u0435\u0435: "}<b style={{ color: "var(--color-ink)" }}>{value || "\u043d\u0435 \u0443\u043a\u0430\u0437\u0430\u043d\u043e"}</b>
         </div>
       </div>
       <div className="mt-3 flex items-center gap-2 flex-wrap">
-        <button type="button" disabled={busy} style={pill(value === "??????")} onClick={() => save("??????")}>??????</button>
-        <button type="button" disabled={busy} style={pill(value === "?????????")} onClick={() => save("?????????")}>?????????</button>
-        {value && <button type="button" disabled={busy} style={pill(false)} onClick={() => save("")}>????? ???????</button>}
+        <button type="button" disabled={busy} style={pill(value === "\u0431\u044e\u0434\u0436\u0435\u0442")} onClick={() => save("\u0431\u044e\u0434\u0436\u0435\u0442")}>{"\u0411\u044e\u0434\u0436\u0435\u0442"}</button>
+        <button type="button" disabled={busy} style={pill(value === "\u0445\u043e\u0437\u0440\u0430\u0441\u0447\u0451\u0442")} onClick={() => save("\u0445\u043e\u0437\u0440\u0430\u0441\u0447\u0451\u0442")}>{"\u0425\u043e\u0437\u0440\u0430\u0441\u0447\u0451\u0442"}</button>
+        {value && <button type="button" disabled={busy} style={pill(false)} onClick={() => save("")}>{"\u0421\u043d\u044f\u0442\u044c \u043e\u0442\u043c\u0435\u0442\u043a\u0443"}</button>}
       </div>
     </div>
   );
