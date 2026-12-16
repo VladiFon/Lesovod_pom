@@ -1,534 +1,549 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api, API_BASE_URL } from "../api/client.js";
 import { useToast } from "../components/Toast.jsx";
-import { useScreenParam } from "../nav.js";
 
-/**
- * «📗 Книга ЛВ и ЛР» (Влад, 09.11.2026) — книга учёта площадей
- * лесовосстановления и лесоразведения, прил. 6 к Положению о порядке ЛВ и ЛР.
- * Бумажная книга ведётся ручкой, распечатку можно вклеивать: слева часть 1
- * (графы 1–19), справа часть 2 (графы 20–29), 19 строк по 6 мм на развороте.
- * Здесь — электронная копия: очередь «что вписать», книга по разворотам и
- * печать вклейки по точным размерам. Сервер: routers/kniga_lvlr.py.
- */
+const C = {
+  bg: "#f6f7f3", card: "#fff", line: "#dbe3d5", ink: "#243124", muted: "#6f7f70",
+  moss: "#edf5ee", mossLine: "#cfe5d3", sun: "#fff8e8", sunLine: "#ecdca8", danger: "#b34d4d",
+};
 
-const C = { pine: "var(--color-pine)", line: "var(--color-border)", muted: "var(--color-muted-2)", moss: "var(--color-mint-soft)", sun: "var(--c-gold-soft)", sunLine: "var(--c-gold-line)", danger: "var(--color-error)", avto: "#eef4fb" };
-const CHAST_1 = Array.from({ length: 19 }, (_, i) => i + 1);
-const CHAST_2 = Array.from({ length: 10 }, (_, i) => i + 20);
-const inp = "border border-border rounded-[8px] px-2 h-9";
-const btn = { background: C.pine, color: "#fff", borderRadius: 8, padding: "7px 12px", fontWeight: 700, fontSize: 13 };
-const btn2 = { border: `1px solid ${C.line}`, background: "var(--color-surface)", borderRadius: 8, padding: "6px 10px", fontSize: 13 };
-const karta = { background: "var(--color-surface)", border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 };
+const CHAST_1 = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16];
+const CHAST_2 = [1,2,3,4,5,6,17,18,19,20,21,22,23];
 
-async function skachat(path, imya) {
-  const token = localStorage.getItem("lesovod_token");
-  const res = await fetch(`${API_BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error(`Ошибка сервера (${res.status})`);
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = imya;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+const karta = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 16 };
+const btn = { background: "#4f7a57", color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", cursor: "pointer", fontSize: 13, fontWeight: 700 };
+const btn2 = { ...btn, background: "#fff", color: C.ink, border: `1px solid ${C.line}` };
+const btnDanger = { ...btn, background: "#fff", color: C.danger, border: `1px solid #e6caca` };
+const th = { border: `1px solid ${C.line}`, padding: "4px 6px", background: C.moss, fontSize: 11, verticalAlign: "bottom", textAlign: "center" };
+const td = { border: `1px solid ${C.line}`, padding: "3px 6px", fontSize: 11, verticalAlign: "top" };
+
+function pole(g, grafy, setGrafy, key) {
+  const v = grafy[key] || "";
+  const shiroko = [2, 3, 5, 23].includes(g.n);
+  return (
+    <label key={g.n} style={{ fontSize: 12, color: C.muted, minWidth: shiroko ? 260 : 120, flex: shiroko ? "1 1 260px" : "0 1 120px" }}>
+      {g.n}. {g.nazvanie}{g.ed ? `, ${g.ed}` : ""}<br />
+      <input
+        value={v}
+        onChange={(e) => setGrafy({ ...grafy, [key]: e.target.value })}
+        placeholder={g.primer || ""}
+        style={{ width: "100%", border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", fontSize: 13, color: C.ink, background: "#fff" }}
+      />
+    </label>
+  );
 }
 
-const adres = (z) => (z.razvorot ? `разв. ${z.razvorot}, стр. ${z.stroka}` : "до начала учёта в программе");
-
-export default function KnigaLvlr() {
-  const toast = useToast();
-  const [tabParam, setTabState] = useScreenParam("formy", "kt");
-  const tab = tabParam || "vpisat";
-  const [kniga, setKniga] = useState(null);
-  const [vpisat, setVpisat] = useState(null);
-  const [vseRubki, setVseRubki] = useState(false);
-  const [red, setRed] = useState(null); // строка в редакторе
-
-  const oshibka = (title) => (e) => toast.show({ tone: "danger", title, description: e.message });
-
-  const load = useCallback(async () => {
-    try {
-      const [k, v] = await Promise.all([api.get("/kniga-lvlr"), api.get("/kniga-lvlr/chto-vpisat", { vse_rubki: vseRubki })]);
-      setKniga(k);
-      setVpisat(v);
-    } catch (e) {
-      oshibka("Книга не загрузилась")(e);
-    }
-  }, [vseRubki]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [load]);
-
-  if (!kniga || !vpisat) return <div style={{ padding: 24, color: C.muted }}>Открываю книгу…</div>;
-
-  const TABS = [
-    ["vpisat", `📝 Что вписать${vpisat.novye.length + vpisat.dopisat.length + vpisat.na_bumagu.length ? ` (${vpisat.novye.length + vpisat.dopisat.length + vpisat.na_bumagu.length})` : ""}`],
-    ["kniga", `📗 Книга (${kniga.zapisi.length})`],
-    ["pechat", "🖨 Печать и настройки"],
-  ];
-
+function gruppa(nomerov, grafy, zagolovki, setGrafy) {
   return (
-    <div style={{ padding: "16px 18px 40px", display: "flex", flexDirection: "column", gap: 14 }}>
-      <div className="flex flex-wrap" style={{ gap: 6 }}>
-        {TABS.map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setTabState(k)}
-            style={{ ...btn2, fontWeight: tab === k ? 700 : 400, background: tab === k ? C.moss : "var(--color-surface)", borderColor: tab === k ? C.pine : C.line }}>{l}</button>
-        ))}
-      </div>
-      {tab === "vpisat" && <ChtoVpisat d={vpisat} kniga={kniga} vseRubki={vseRubki} setVseRubki={setVseRubki} reload={load} oshibka={oshibka} otkryt={setRed} />}
-      {tab === "kniga" && <Kniga kniga={kniga} otkryt={setRed} />}
-      {tab === "pechat" && <Pechat kniga={kniga} reload={load} oshibka={oshibka} toast={toast} />}
-      {red && <Redaktor z={red} kniga={kniga} zakryt={() => setRed(null)} reload={load} oshibka={oshibka} />}
+    <div className="flex flex-wrap" style={{ gap: 10 }}>
+      {nomerov.map((n) => {
+        const g = zagolovki.find((x) => x.n === n);
+        if (!g) return null;
+        return pole(g, grafy, setGrafy, String(n));
+      })}
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ */
-function Grafy({ grafy, nazvaniya }) {
-  const kl = Object.keys(grafy || {}).map(Number).sort((a, b) => a - b);
-  if (!kl.length) return <span style={{ color: C.muted }}>пока пусто</span>;
+function KnigaTablica({ zapisi, zagolovki, nomera, naPechat, vybrat }) {
+  const grafy = zagolovki.filter((g) => nomera.includes(g.n));
   return (
-    <span style={{ fontSize: 12, color: C.muted }}>
-      {kl.map((k, i) => <span key={k} title={nazvaniya[k]}>{i > 0 && " · "}<b style={{ color: "#333" }}>гр.{k}</b> {grafy[k]}</span>)}
-    </span>
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ borderCollapse: "collapse", minWidth: "100%", background: "#fff" }}>
+        <thead>
+          <tr>
+            <th style={th}>№</th>
+            {grafy.map((g) => (
+              <th key={g.n} style={th}>
+                {g.n}. {g.nazvanie}{g.ed ? <><br /><span style={{ color: C.muted }}>({g.ed})</span></> : null}
+              </th>
+            ))}
+            <th style={th}></th>
+          </tr>
+        </thead>
+        <tbody>
+          {zapisi.length === 0 && (
+            <tr><td style={{ ...td, color: C.muted, padding: 16 }} colSpan={grafy.length + 2}>Пока нет записей.</td></tr>
+          )}
+          {zapisi.map((z) => {
+            const naBum = z.na_bumage && Object.keys(z.na_bumage).length > 0;
+            return (
+              <tr key={z.id} style={{ background: naBum ? "#fff" : C.sun }}>
+                <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap" }}>{z.nomer}</td>
+                {grafy.map((g) => <td key={g.n} style={td}>{(z.grafy || {})[String(g.n)] || ""}</td>)}
+                <td style={{ ...td, whiteSpace: "nowrap" }}>
+                  <button type="button" style={{ ...btn2, padding: "3px 8px", fontSize: 11 }} onClick={() => vybrat(z)}>Открыть</button>{" "}
+                  <button type="button" style={{ ...btn2, padding: "3px 8px", fontSize: 11 }} onClick={() => naPechat(z.id)}>На бумаге</button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function ChtoVpisat({ d, kniga, vseRubki, setVseRubki, reload, oshibka, otkryt }) {
-  const [zanyat, setZanyat] = useState(false);
-  const raz = async (fn, title) => {
-    setZanyat(true);
-    try { await fn(); await reload(); } catch (e) { oshibka(title)(e); } finally { setZanyat(false); }
-  };
-  const vnesti = (x) => raz(() => api.post("/kniga-lvlr", x.tip === "delyanka"
-    ? { delyanka_id: x.delyanka_id }
-    : { uchastok_id: x.uchastok_id, vid: x.tip === "spisanie" ? "spisanie" : null }), "Не внеслось");
-  const dopisat = (spisok) => raz(async () => {
-    const po = {};
-    spisok.forEach((x) => { (po[x.id] = po[x.id] || {})[x.grafa] = x.znachenie || x.seychas; });
-    for (const [id, grafy] of Object.entries(po)) await api.put(`/kniga-lvlr/${id}`, { grafy });
-  }, "Не дописалось");
-  const mesto = (did, flag) => raz(() => api.put(`/kniga-lvlr/delyanka/${did}`, { flag }), "Не отметилось");
-  const vpisal = (z, grafy) => raz(() => api.post(`/kniga-lvlr/${z.id}/na-bumage`, { grafy: grafy || null }), "Не отметилось");
-  const vkladysh = (x) => {
-    const z = kniga.zapisi.find((q) => q.id === x.id);
-    const po = x.stroka + (z?.strok || 1) - 1;
-    skachat(`/kniga-lvlr/vkleyka.docx?razvorot=${x.razvorot}&s=${x.stroka}&po=${po}&ids=${x.id}`, `vkleyka_${x.nomer}.docx`).catch(oshibka("Вкладыш не скачался"));
-  };
+  const toast = useToast();
+  const [zanyat, setZanyat] = useState("");
+
+  const dobavit = useCallback(async (x) => {
+    try {
+      setZanyat(`${x.tip}-${x.tip === "delyanka" ? x.delyanka_id : x.uchastok_id}`);
+      const payload = x.tip === "delyanka"
+        ? { delyanka_id: x.delyanka_id, god: x.god }
+        : { uchastok_id: x.uchastok_id, vid: "spisanie", god: x.god };
+      const r = await api.post("/kniga-lvlr", payload);
+      toast.show({ tone: "success", title: `Запись №${r.nomer} добавлена в книгу` });
+      reload();
+    } catch (e) {
+      oshibka("Не удалось добавить запись")(e);
+    } finally {
+      setZanyat("");
+    }
+  }, [reload, toast, oshibka]);
+
+  const dobavitVse = useCallback(async () => {
+    if (!window.confirm(`Добавить в книгу все готовые записи (${d.novye.length})?`)) return;
+    try {
+      setZanyat("vse");
+      let ok = 0;
+      for (const x of d.novye) {
+        const payload = x.tip === "delyanka"
+          ? { delyanka_id: x.delyanka_id, god: x.god }
+          : { uchastok_id: x.uchastok_id, vid: "spisanie", god: x.god };
+        await api.post("/kniga-lvlr", payload);
+        ok += 1;
+      }
+      toast.show({ tone: "success", title: `Добавлено записей: ${ok}` });
+      reload();
+    } catch (e) {
+      oshibka("Не удалось добавить все записи")(e);
+    } finally {
+      setZanyat("");
+    }
+  }, [d.novye, reload, toast, oshibka]);
+
   const pusto = !d.novye.length && !d.dopisat.length && !d.rashozhdeniya.length && !d.na_bumagu.length;
 
   return (
     <>
-            <div style={{ ...karta, background: C.moss, borderColor: "#cfe5d3", fontSize: 13 }}>
-        ????????? ? ? ????? ? <b>{d.sleduyushchiy_nomer}</b>. ??? ?????? ??????? ?? ?????????-?????????:
-        ??? ??????? ? ??? ????????????? ?????? (???? ????), ????? ???/???????; ??? ???????? ?? ? ???? ????/???????????.
-        ?????? ??????/???????? ?????? {d.s_goda} ???? ?????? ?????????? ?? ?????.
+      <div style={{ ...karta, background: C.moss, borderColor: "#cfe5d3", fontSize: 13 }}>
+        Следующий номер в книге: <b>{d.sleduyushchiy_nomer}</b>. Год записи берётся по документу-основанию:
+        для делянки — по лесорубочному билету (дата акта), дате акта/справки; для списания ЛК — по дате акта/мероприятия.
+        Записи с годом раньше {d.s_goda} сюда не попадают.
       </div>
+
       {d.skryto_po_godu?.length > 0 && (
         <div style={{ ...karta, background: C.sun, borderColor: C.sunLine, fontSize: 13 }}>
-          <b>?????? ?? ????: {d.skryto_po_godu.length}</b>
+          <b>Скрыто по году: {d.skryto_po_godu.length}</b>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
-            ??? ?????? ?? ?????? ? ???????????, ?????? ??? ?? ??? ?????? ????????? ??????? ? ???????? ? ????? ({d.s_goda}).
-            ??? ??????? 2025 ???? ????????? ? ?????????? ??? 2025 ??? ?????? ? ????? ??? ???????? ?????.
+            Эти записи не показаны в подсказках, потому что их год по документу раньше порога ({d.s_goda}).
+            Для старых лет используйте ручную запись с нужным годом.
           </div>
           {d.skryto_po_godu.slice(0, 8).map((x) => (
             <div key={`${x.tip}-${x.id}`} style={{ marginTop: 4 }}>
-              ? {x.mesto || `#${x.id}`} ? {x.bilet || ""}{x.god ? ` (??? ${x.god})` : ""}
+              • {x.mesto || `#${x.id}`} — {x.bilet || ""}{x.god ? ` (год ${x.god})` : ""}
             </div>
           ))}
-          {d.skryto_po_godu.length > 8 && <div style={{ color: C.muted, marginTop: 4 }}>? ? ??? {d.skryto_po_godu.length - 8}</div>}
+          {d.skryto_po_godu.length > 8 && <div style={{ color: C.muted, marginTop: 4 }}>… и ещё {d.skryto_po_godu.length - 8}</div>}
         </div>
       )}
-      {pusto && <div style={{ ...karta, textAlign: "center", color: C.muted }}>?????? ?????? ?????????. ???? ??????? ?? ????????? ? ????????? ?????/???? ??????, ????????? ?? ????? ? ??? ?????.</div>}
 
-      {d.chuzhie?.length > 0 && (
-        <details style={{ ...karta, fontSize: 13 }}>
-          <summary style={{ cursor: "pointer" }}>🚫 Чужие делянки и участки — не в книгу ({d.chuzhie.length}). Своё: <b>{d.svoe.lesnichestvo || "лесничество не задано"}</b>{d.svoe.leshoz ? `, ${d.svoe.leshoz}` : ""} (меняется в «Печать и настройки»)</summary>
-          {d.chuzhie.map((x) => (
-            <div key={`${x.tip}${x.id}`} className="flex items-center" style={{ color: C.muted, paddingTop: 4, gap: 8 }}>
-              <span>{x.tip === "delyanka" ? "🪓" : "🥀"} {x.mesto} — {x.vruchnuyu ? "помечена чужой вручную" : x.gde || "?"}</span>
-              {x.tip === "delyanka" && <button type="button" disabled={zanyat} onClick={() => mesto(x.id, x.vruchnuyu ? "" : "svoya")} style={{ ...btn2, fontSize: 12, padding: "2px 8px" }}>{x.vruchnuyu ? "↩ не чужая" : "это наша"}</button>}
-            </div>
-          ))}
-        </details>
+      {pusto && (
+        <div style={{ ...karta, textAlign: "center", color: C.muted }}>
+          Новых записей не найдено. Если делянка не попадает в подсказки, проверьте год документа и порог «Культуры с года».
+        </div>
       )}
 
-      {(d.novye.length > 0 || vseRubki) && (
+      {d.novye.length > 0 && (
         <div style={karta}>
-          <div className="flex flex-wrap items-center" style={{ gap: 10, marginBottom: 8 }}>
-            <b>Новые строки ({d.novye.length})</b>
-            <label style={{ fontSize: 12, color: C.muted }}><input type="checkbox" checked={vseRubki} onChange={(e) => setVseRubki(e.target.checked)} /> показать и выборочные рубки / рубки ухода</label>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <b>Готово к записи в книгу ({d.novye.length})</b>
+            <button type="button" disabled={!!zanyat} onClick={dobavitVse} style={btn}>Добавить все</button>
           </div>
-          {d.novye.map((x) => (
-            <div key={`${x.tip}${x.delyanka_id || ""}${x.uchastok_id || ""}`} className="flex items-start" style={{ gap: 10, padding: "8px 0", borderTop: `1px solid ${C.line}` }}>
-              <span style={{ fontSize: 20 }}>{x.tip === "delyanka" ? "🪓" : "🥀"}</span>
-              <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
-                <div><b>{x.mesto || "без места"}</b>
-                  <span style={{ color: C.muted }}>{x.tip === "delyanka"
-                    ? ` · билет ${x.bilet || ""}${x.akt_data ? ` · акт от ${x.akt_data}` : " · без акта (гр. 10 допишется после освид.)"}${x.vid_rubki ? ` · ${x.vid_rubki}` : ""}${x.storonnyaya ? " · рубит сторонний" : ""}`
-                    : ` · списанные лесные культуры${x.akt_data ? `, ${x.akt_data}` : ""}`}</span>
-                  {x.vid_neizvesten && <span style={{ color: "#a06800", fontSize: 12 }}> · ⚠ вид рубки не определён — проверьте, что она не выборочная</span>}</div>
-                <Grafy grafy={x.grafy} nazvaniya={kniga.nazvaniya} />
-              </div>
-              <div className="flex flex-col" style={{ gap: 4 }}>
-                <button type="button" disabled={zanyat} onClick={() => vnesti(x)} style={btn}>Внести №{d.sleduyushchiy_nomer}</button>
-                {x.tip === "delyanka" && <button type="button" disabled={zanyat} onClick={() => mesto(x.delyanka_id, "chuzhaya")} style={{ ...btn2, fontSize: 12 }} title="Делянка в другом лесничестве / лесхозе — в книгу не вносить">🚫 Чужая</button>}
-              </div>
-            </div>
-          ))}
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+            Данные берутся из таксации/делянки/акта. После добавления запись можно открыть и поправить.
+          </div>
+          <div className="flex flex-col" style={{ gap: 8, marginTop: 10 }}>
+            {d.novye.map((x) => {
+              const key = `${x.tip}-${x.tip === "delyanka" ? x.delyanka_id : x.uchastok_id}`;
+              return (
+                <div key={key} className="flex items-center justify-between gap-2 flex-wrap" style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "8px 10px" }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>
+                      {x.mesto || (x.tip === "delyanka" ? `Делянка #${x.delyanka_id}` : `Участок ЛК #${x.uchastok_id}`)}
+                    </div>
+                    <div style={{ fontSize: 12, color: C.muted }}>
+                      {x.tip === "spisanie" ? "Списание участка ЛК" : "Лесосека / делянка"}
+                      {x.bilet ? ` · ${x.bilet}` : ""}
+                      {x.god ? ` · год ${x.god}` : ""}
+                      {x.sploshnaya ? " · сплошная" : ""}
+                    </div>
+                  </div>
+                  <button type="button" disabled={!!zanyat} onClick={() => dobavit(x)} style={btn2}>
+                    {zanyat === key ? "..." : "Добавить в книгу"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
-            {d.dopisat.length > 0 && (
+            {d.dopisat.length > 0 && (() => {
+        const groups = [];
+        const seen = new Map();
+        for (const x of d.dopisat) {
+          if (!seen.has(x.id)) {
+            const rec = kniga.find((z) => z.id === x.id);
+            seen.set(x.id, { ...x, grafyList: [], mesto: x.mesto || (rec?.grafy?.["2"] || "") });
+            groups.push(seen.get(x.id));
+          }
+          const g = seen.get(x.id);
+          if (x.grafa) g.grafyList.push(x.grafa);
+          if (!g.mesto && x.mesto) g.mesto = x.mesto;
+        }
+        return (
         <div style={karta}>
-          <div className="flex flex-wrap items-center" style={{ gap: 10, marginBottom: 8 }}>
-            <b>????????? ????? ??????, ??? ???????? ({d.dopisat.length})</b>
-            <button type="button" disabled={zanyat} onClick={() => dopisat(d.dopisat)} style={btn2}>??????? ???</button>
+          <b>В книге есть запись, но не хватает данных ({groups.length})</b>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+            В таксации/делянке появились данные, которых нет в записи книги. Откройте запись и допишите вручную
+            (существующие значения не перезаписываются автоматически).
           </div>
-          <div style={{ fontSize: 12, color: C.muted, marginBottom: 6 }}>
-            ??? ?????? ?????, ??????? ????? ????????? ????????? ?? ?????? ???????/????/????????. ????? ???? ?? ????????????????.
+          <div className="flex flex-col" style={{ gap: 8, marginTop: 10 }}>
+            {groups.map((x) => (
+              <div key={x.id} className="flex items-center justify-between gap-2 flex-wrap" style={{ border: `1px solid ${C.sunLine}`, background: C.sun, borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 13 }}>
+                  Запись №{x.nomer}{x.mesto ? ` — ${x.mesto}` : ""}
+                  {x.taksaciya_versiya ? <span style={{ color: C.muted }}> · версия таксации: {x.taksaciya_versiya}</span> : ""}
+                  <div style={{ fontSize: 12, color: C.muted }}>Можно дописать графы: {(x.grafyList.length ? x.grafyList : (x.grafy || [])).join(", ")}</div>
+                </div>
+                <button type="button" style={btn2} onClick={() => otkryt(kniga.find((z) => z.id === x.id) || { id: x.id })}>Открыть</button>
+              </div>
+            ))}
           </div>
-          {d.dopisat.map((x) => (
-            <div key={`${x.id}-${x.grafa}`} className="flex items-center" style={{ gap: 10, padding: "6px 0", borderTop: `1px solid ${C.line}`, fontSize: 13 }}>
-              <span style={{ minWidth: 60, color: C.muted }}>?{x.nomer}</span>
-              <span style={{ flex: 1 }}>
-                <b>??.{x.grafa}</b> <span style={{ color: C.muted }}>({x.nazvanie})</span>: {x.znachenie}
-                {x.taksaciya_versiya ? <span style={{ color: C.muted }}> ? ????????: {x.taksaciya_versiya}</span> : null}
-              </span>
-              <button type="button" disabled={zanyat} onClick={() => dopisat([x])} style={btn2}>???????</button>
-            </div>
-          ))}
         </div>
-      )}
+        );
+      })()}
 
-            {d.rashozhdeniya.length > 0 && (
-        <div style={{ ...karta, background: C.sun, borderColor: C.sunLine }}>
-          <b>? ??????? ????? ???? ??????????? ? ???????? ??????? ({d.rashozhdeniya.length})</b>
-          <div style={{ fontSize: 12, color: C.muted, marginBottom: 6 }}>
-            ????????, ?????????? ???????/?????? ????? ?????????? ??? ??? ????????. ?????? ????? ????????? ???? ?? ?????????????? ? ??????? ??.
-            ??? ????? 8 ?????? ??? ???? ???? / ????: ??? ???? ??????? ?? ???????, ??? ? ?? ???????????? ?????? ???????? ??????.
-          </div>
-          {d.rashozhdeniya.map((x) => (
-            <div key={`${x.id}-${x.grafa}`} className="flex items-center" style={{ gap: 10, padding: "6px 0", borderTop: `1px solid ${C.sunLine}`, fontSize: 13 }}>
-              <span style={{ minWidth: 60 }}>?{x.nomer}</span>
-              <span style={{ flex: 1 }}>
-                <b>??.{x.grafa}</b>: ? ????? ?{x.v_knige}?, ?????? ?{x.seychas}?
-                {x.taksaciya_versiya ? <span style={{ color: C.muted }}> ? ???????? ??????: {x.taksaciya_versiya}</span> : null}
-              </span>
-              <button type="button" disabled={zanyat} onClick={() => dopisat([x])} style={btn2}>????? ?????</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {d.na_bumagu.length > 0 && (
+      {d.rashozhdeniya.length > 0 && (
         <div style={karta}>
-          <b>Перенести на бумагу ({d.na_bumagu.length})</b>
-          <div style={{ fontSize: 12, color: C.muted, marginBottom: 6 }}>Впишите ручкой по адресу или распечатайте вкладыш (только эти строки, по размерам книги) и отметьте.</div>
-          {d.na_bumagu.map((x) => (
-            <div key={x.id} className="flex flex-wrap items-start" style={{ gap: 10, padding: "8px 0", borderTop: `1px solid ${C.line}`, fontSize: 13 }}>
-              <div style={{ minWidth: 150 }}>
-                <b>№{x.nomer}</b> <span style={{ color: C.muted }}>{x.mesto}</span><br />
-                <span style={{ background: C.moss, borderRadius: 6, padding: "1px 6px" }}>📍 {adres(x)}</span>
+          <b>Расхождения с текущей таксацией/данными ({d.rashozhdeniya.length})</b>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+            Запись книги сохранена и не перезаписывается автоматически. Если таксация обновилась, проверьте расхождение
+            и при необходимости исправьте запись вручную.
+          </div>
+          <div className="flex flex-col" style={{ gap: 8, marginTop: 10 }}>
+            {d.rashozhdeniya.map((x, i) => {
+              const rec = kniga.find((z) => z.id === x.id);
+              const mesto = x.mesto || rec?.grafy?.["2"] || "";
+              return (
+              <div key={`${x.id}-${x.grafa}-${i}`} className="flex items-center justify-between gap-2 flex-wrap" style={{ border: `1px solid #e6caca`, background: "#fff8f8", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 13 }}>
+                  Запись №{x.nomer}{mesto ? ` — ${mesto}` : ""}
+                  {x.taksaciya_versiya ? <span style={{ color: C.muted }}> · версия таксации записи: {x.taksaciya_versiya}</span> : ""}
+                  <div style={{ fontSize: 12, color: C.muted }}>
+                    Графа {x.grafa} ({x.nazvanie}): в книге «{x.v_knige}», сейчас «{x.seychas}»
+                  </div>
+                </div>
+                <button type="button" style={btn2} onClick={() => otkryt(rec || { id: x.id })}>Открыть</button>
               </div>
-              <div style={{ flex: 1, minWidth: 220 }}>
-                {x.vsya ? <span>вся строка, графы: {x.grafy.map((g) => g.grafa).join(", ")}</span>
-                  : x.grafy.map((g) => <div key={g.grafa}><b>гр.{g.grafa}</b>: {g.znachenie || <i style={{ color: C.muted }}>очистить</i>}{g.bylo && <span style={{ color: C.muted }}> (было «{g.bylo}»)</span>}</div>)}
-              </div>
-              <div className="flex flex-wrap" style={{ gap: 6 }}>
-                <button type="button" onClick={() => otkryt(kniga.zapisi.find((z) => z.id === x.id))} style={btn2}>✏️</button>
-                {x.razvorot && <button type="button" onClick={() => vkladysh(x)} style={btn2}>🖨 Вкладыш</button>}
-                <button type="button" disabled={zanyat} onClick={() => vpisal(x)} style={btn}>✍ Вписал / вклеил</button>
-              </div>
-            </div>
-          ))}
+              );
+            })}
+          </div>
         </div>
       )}
-    </>
-  );
-}
 
-/* ------------------------------------------------------------------ */
-function Kniga({ kniga, otkryt }) {
-  const zap = kniga.zapisi;
-  const razvoroty = useMemo(() => [...new Set(zap.map((z) => z.razvorot).filter(Boolean))].sort((a, b) => a - b), [zap]);
-  const [r, setR] = useState(() => razvoroty[razvoroty.length - 1] || kniga.nastroyki.nachalo_razvorot);
-  const [chast, setChast] = useState(1);
-  const [poisk, setPoisk] = useState("");
-  const grafy = chast === 1 ? CHAST_1 : CHAST_2;
-  const shiriny = chast === 1 ? kniga.nastroyki.shiriny_1 : kniga.nastroyki.shiriny_2;
+{d.na_bumagu.length > 0 && (
+        <div style={karta}>
+          <b>Есть в программе, но не отмечены как перенесённые на бумагу ({d.na_bumagu.length})</b>
+          <div className="flex flex-col" style={{ gap: 6, marginTop: 10 }}>
+            {d.na_bumagu.map((x) => (
+              <div key={x.id} className="flex items-center justify-between gap-2 flex-wrap" style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 13 }}>Запись №{x.nomer} — {x.mesto}</div>
+                <button type="button" style={btn2} onClick={() => otkryt(kniga.find((z) => z.id === x.id) || { id: x.id })}>Открыть</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-  const naydeno = poisk.trim()
-    ? zap.filter((z) => `${z.nomer} ${Object.values(z.grafy).join(" ")}`.toLowerCase().includes(poisk.trim().toLowerCase()))
-    : null;
-  const stroki = Array.from({ length: kniga.strok_na_razvorote }, () => null);
-  zap.filter((z) => z.razvorot === r).forEach((z) => {
-    stroki[z.stroka - 1] = z;
-    for (let i = 1; i < (z.strok || 1); i += 1) if (z.stroka - 1 + i < stroki.length) stroki[z.stroka - 1 + i] = "prodolzhenie";
-  });
-
-  return (
-    <>
-      <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
-        <button type="button" style={btn2} onClick={() => setR(Math.max(1, r - 1))}>←</button>
-        <b>Разворот {r}</b>
-        <button type="button" style={btn2} onClick={() => setR(r + 1)}>→</button>
-        <span style={{ width: 10 }} />
-        {[1, 2].map((c) => (
-          <button key={c} type="button" onClick={() => setChast(c)} style={{ ...btn2, fontWeight: chast === c ? 700 : 400, background: chast === c ? C.moss : "var(--color-surface)" }}>
-            {c === 1 ? "Часть 1 · гр. 1–19 (слева)" : "Часть 2 · гр. 20–29 (справа)"}</button>
-        ))}
-        <input className={inp} style={{ marginLeft: "auto", minWidth: 200 }} placeholder="Поиск: 71/2, №850, Е…" value={poisk} onChange={(e) => setPoisk(e.target.value)} />
+      <div style={{ ...karta, fontSize: 13 }}>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
+          <input type="checkbox" checked={vseRubki} onChange={(e) => setVseRubki(e.target.checked)} style={{ marginTop: 3 }} />
+          <span>
+            <b>Показывать все рубки</b>
+            <div style={{ fontSize: 12, color: C.muted }}>
+              По умолчанию показываются записи, которые похожи на сплошную рубку/ЛР. Включите, если нужна выборочная/другая рубка.
+            </div>
+          </span>
+        </label>
       </div>
-
-      {naydeno ? (
-        <div style={karta}>
-          {naydeno.length === 0 ? <span style={{ color: C.muted }}>Ничего не нашлось</span> : naydeno.map((z) => (
-            <div key={z.id} className="flex items-center" style={{ gap: 10, padding: "6px 0", borderTop: `1px solid ${C.line}`, fontSize: 13, cursor: "pointer" }} onClick={() => otkryt(z)}>
-              <b style={{ minWidth: 50 }}>№{z.nomer}</b><span style={{ minWidth: 130, color: C.muted }}>{adres(z)}</span><Grafy grafy={z.grafy} nazvaniya={kniga.nazvaniya} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div style={{ ...karta, padding: 0, overflowX: "auto" }}>
-          <table style={{ borderCollapse: "collapse", tableLayout: "fixed", fontSize: 11, minWidth: "100%" }}>
-            <colgroup>
-              <col style={{ width: 36 }} />
-              {grafy.map((g, i) => <col key={g} style={{ width: Math.max(44, shiriny[i] * 34) }} />)}
-            </colgroup>
-            <thead>
-              <tr>
-                <th style={{ border: `1px solid ${C.line}`, background: "var(--c-muted-bg)", padding: 3 }}>стр.</th>
-                {grafy.map((g) => <th key={g} title={kniga.nazvaniya[g]} style={{ border: `1px solid ${C.line}`, background: "var(--c-muted-bg)", padding: 3, cursor: "help" }}>{g}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {stroki.map((z, i) => {
-                if (z === "prodolzhenie") return null;
-                const span = z?.strok || 1;
-                return (
-                  <tr key={i} style={{ height: 26 * span, cursor: z ? "pointer" : "default" }} onClick={() => z && otkryt(z)}>
-                    <td style={{ border: `1px solid ${C.line}`, color: C.muted, textAlign: "center" }}>{i + 1}</td>
-                    {grafy.map((g) => {
-                      const v = z ? (g === 1 ? String(z.nomer) : (z.vid === "zamazana" && g === 2 ? "— замазана —" : z.grafy[g] || "")) : "";
-                      const nado = z && g !== 1 && z.ne_na_bumage.includes(g);
-                      return (
-                        <td key={g} title={v ? `${kniga.nazvaniya[g]}: ${v}${nado ? " — ещё не на бумаге" : ""}` : kniga.nazvaniya[g]}
-                          style={{ border: `1px solid ${C.line}`, padding: "1px 3px", textAlign: "center", overflow: "hidden", background: nado ? C.sun : undefined, fontWeight: g === 1 ? 700 : 400 }}>{v}</td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div style={{ fontSize: 12, color: C.muted }}>Жёлтым — то, что ещё не перенесено в бумажную книгу. Наведите на номер графы — подсказка, что в ней. Клик по строке — правка.</div>
     </>
   );
 }
 
-/* ------------------------------------------------------------------ */
-function Redaktor({ z, kniga, zakryt, reload, oshibka }) {
-  const nazvaniya = kniga?.nazvaniya;
+export default function KnigaLvlr() {
   const toast = useToast();
-  const [grafy, setGrafy] = useState(() => ({ ...(z.grafy || {}) }));
-  const [strok, setStrok] = useState(z.strok || 1);
-  const [primechanie, setPrimechanie] = useState(z.primechanie || "");
-  const [uchastokId, setUchastokId] = useState(z.uchastok_id ? String(z.uchastok_id) : "");
+  const [tab, setTab] = useState("chto");
+  const [kniga, setKniga] = useState([]);
+  const [zagolovki, setZagolovki] = useState([]);
+  const [vpisat, setVpisat] = useState(null);
+  const [vseRubki, setVseRubki] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [red, setRed] = useState(null);
+  const [grafy, setGrafy] = useState({});
+  const [primechanie, setPrimechanie] = useState("");
+  const [uchastokId, setUchastokId] = useState("");
+  const [delyankaId, setDelyankaId] = useState("");
+  const [nomer, setNomer] = useState("");
+  const [god, setGod] = useState(String(new Date().getFullYear()));
+  const [razvorot, setRazvorot] = useState("");
+  const [stroka, setStroka] = useState("");
 
-  useEffect(() => {
-    setGrafy({ ...(z.grafy || {}) });
-    setStrok(z.strok || 1);
-    setPrimechanie(z.primechanie || "");
-    setUchastokId(z.uchastok_id ? String(z.uchastok_id) : "");
-  }, [z.id]);
+  const oshibka = useCallback((msg) => (e) => {
+    console.error(e);
+    toast.show({ tone: "danger", title: msg || "Ошибка", description: e?.message });
+  }, [toast]);
 
-  const setG = (k, v) => setGrafy((p) => ({ ...p, [k]: v }));
-
-  const sohranit = async (zakrytPosle = false) => {
-    setBusy(true);
+  const reload = useCallback(async () => {
     try {
-      const body = { grafy, strok: Number(strok) || 1, primechanie, uchastok_id: uchastokId ? Number(uchastokId) : null };
-      const res = await api.put(`/kniga-lvlr/${z.id}`, body);
-      toast.show({ tone: "success", title: `?????? ?${z.nomer} ?????????` });
-      await reload?.();
-      if (zakrytPosle) zakryt?.();
-      return res;
+      setBusy(true);
+      const [k, v] = await Promise.all([
+        api.get("/kniga-lvlr"),
+        api.get("/kniga-lvlr/chto-vpisat", { vse_rubki: vseRubki }),
+      ]);
+      setKniga(k.zapisi || []);
+      const zags = k.nazvaniya
+        ? Object.entries(k.nazvaniya).map(([n, name]) => ({ n: Number(n), nazvanie: name, ed: "", primer: "" }))
+        : (k.zagolovki || []);
+      setZagolovki(zags);
+      setVpisat(v);
     } catch (e) {
-      (oshibka ? oshibka("?? ??????? ?????????") : (x) => toast.show({ tone: "error", title: String(x?.message || x) }))(e);
+      oshibka("Не удалось загрузить книгу")(e);
     } finally {
       setBusy(false);
     }
-  };
+  }, [vseRubki, oshibka]);
 
-  const naBumage = async (grafyList) => {
-    setBusy(true);
+  useEffect(() => { reload(); }, [reload]);
+
+  const nachatNovuyu = useCallback(() => {
+    setRed({ id: null });
+    setGrafy({});
+    setPrimechanie("");
+    setUchastokId("");
+    setDelyankaId("");
+    setNomer("");
+    setGod(String(new Date().getFullYear()));
+    setRazvorot("");
+    setStroka("");
+  }, []);
+
+  const otkryt = useCallback((z) => {
+    if (!z || !z.id) return;
+    const full = kniga.find((x) => x.id === z.id) || z;
+    setRed(full);
+    setGrafy({ ...(full.grafy || {}) });
+    setPrimechanie(full.primechanie || "");
+    setUchastokId(full.uchastok_id != null ? String(full.uchastok_id) : "");
+    setDelyankaId(full.delyanka_id != null ? String(full.delyanka_id) : "");
+    setNomer(full.nomer != null ? String(full.nomer) : "");
+    setGod(full.god != null ? String(full.god) : String(new Date().getFullYear()));
+    setRazvorot(full.razvorot != null ? String(full.razvorot) : "");
+    setStroka(full.stroka != null ? String(full.stroka) : "");
+    setTab("vpisat");
+  }, [kniga]);
+
+  const sohranit = useCallback(async (markPaper = false) => {
     try {
-      await api.post(`/kniga-lvlr/${z.id}/na-bumage`, { grafy: grafyList });
-      toast.show({ tone: "success", title: "???????? ??? ???????????? ?? ??????" });
-      await reload?.();
+      setBusy(true);
+      const body = red?.id
+        ? { grafy, primechanie: primechanie || null, uchastok_id: uchastokId === "" ? null : Number(uchastokId), menyat_uchastok: true }
+        : { grafy, god: god === "" ? null : Number(god), uchastok_id: uchastokId === "" ? null : Number(uchastokId), delyanka_id: delyankaId === "" ? null : Number(delyankaId) };
+      let r;
+      if (red?.id) {
+        r = await api.put(`/kniga-lvlr/${red.id}`, body);
+        toast.show({ tone: "success", title: "Запись сохранена" });
+      } else {
+        r = await api.post("/kniga-lvlr", body);
+        toast.show({ tone: "success", title: `Запись №${r.nomer || ""} создана` });
+      }
+      if (markPaper && r?.id) {
+        try { await api.post(`/kniga-lvlr/${r.id}/na-bumage`, {}); } catch {}
+      }
+      await reload();
+      if (r?.id) {
+        const freshList = await api.get("/kniga-lvlr");
+        const fresh = (freshList.zapisi || []).find((x) => x.id === r.id);
+        if (fresh) otkryt(fresh);
+      }
     } catch (e) {
-      (oshibka ? oshibka("?? ??????? ????????") : (x) => toast.show({ tone: "error", title: String(x?.message || x) }))(e);
+      oshibka("Не удалось сохранить запись")(e);
     } finally {
       setBusy(false);
     }
-  };
+  }, [red, grafy, primechanie, uchastokId, delyankaId, god, reload, otkryt, toast, oshibka]);
 
-  const pole = (k) => (
-    <label key={k} style={{ fontSize: 12, color: C.muted }}>
-      {k}. {(nazvaniya && nazvaniya[k]) || `????? ${k}`}
-      <textarea value={grafy[k] || ""} onChange={(e) => setG(k, e.target.value)}
-        rows={k === 2 || k === 7 || k === 13 ? 2 : 1}
-        style={{ width: "100%", marginTop: 2, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", fontSize: 13, color: "#1d2b22", resize: "vertical" }} />
-    </label>
-  );
-
-  return (
-    <>
-      <div style={{ ...karta, borderColor: "#b8d7bf" }}>
-        <div className="flex items-center" style={{ gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-          <b>?????? ?{z.nomer}</b>
-          <span style={{ background: C.moss, borderRadius: 6, padding: "1px 6px", fontSize: 13 }}>?? {adres(z)}</span>
-          {z.delyanka_id && <span style={{ fontSize: 12, color: C.muted }}>? ??????? #{z.delyanka_id}</span>}
-          {z.uchastok_id && <span style={{ fontSize: 12, color: C.muted }}>? ??????? ?????? ??????? #{z.uchastok_id}</span>}
-          {z.taksaciya_versiya && <span style={{ fontSize: 12, color: C.muted, background: "#f3f5f7", borderRadius: 6, padding: "1px 6px" }}>????????: {z.taksaciya_versiya}{z.taksaciya_aktivnaya ? " (????????)" : " (??????????)"}</span>}
-          <button type="button" onClick={onZakryt} style={{ marginLeft: "auto", color: C.muted }}>?</button>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8 }}>
-          <div style={{ gridColumn: "1 / -1", fontWeight: 700, fontSize: 13 }}>????? 1 ? ???????, ???????, ?????? (????? ????????)</div>
-          {CHAST_1.slice(1).map(pole)}
-          <div style={{ gridColumn: "1 / -1", fontWeight: 700, fontSize: 13, marginTop: 6 }}>????? 2 ? ???? ?? ????????????? (?????? ????????)</div>
-          {CHAST_2.map(pole)}
-        </div>
-        <div className="flex flex-wrap items-end" style={{ gap: 10, marginTop: 12 }}>
-          <label style={{ fontSize: 12, color: C.muted }}>????? ? ?????<br />
-            <select value={strok} onChange={(e) => setStrok(Number(e.target.value))} style={{ border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }}>
-              {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <label style={{ fontSize: 12, color: C.muted, flex: 1, minWidth: 220 }}>??????????<br />
-            <input value={primechanie} onChange={(e) => setPrimechanie(e.target.value)}
-              style={{ width: "100%", border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }} />
-          </label>
-          <label style={{ fontSize: 12, color: C.muted }}>ID ??????? ?? (????????)<br />
-            <input value={uchastokId} onChange={(e) => setUchastokId(e.target.value)} placeholder="???????? 12"
-              style={{ width: 140, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }} />
-          </label>
-        </div>
-        <div className="flex flex-wrap" style={{ gap: 8, marginTop: 12 }}>
-          <button type="button" disabled={busy} onClick={() => sohranit(false)} style={btn}>?????????</button>
-          <button type="button" disabled={busy} onClick={() => sohranit(true)} style={btn2}>????????? ? ???????</button>
-          <button type="button" disabled={busy} onClick={() => naBumage(CHAST_1)} style={btn2}>???????? ????? 1 ?? ??????</button>
-          <button type="button" disabled={busy} onClick={() => naBumage(CHAST_2)} style={btn2}>???????? ????? 2 ?? ??????</button>
-          <button type="button" disabled={busy} onClick={() => naBumage([...CHAST_1, ...CHAST_2])} style={btn2}>???????? ??? ?? ??????</button>
-        </div>
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>
-          ??? ??????? ? ???????, ??? ??? ??? ?????????? ? ???????? ?????. ????????? ????? ???? ?? ????????????.
-          {z.taksaciya_versiya ? ` ??? ?????? ??????? ????-?????? ?? ???????? ?${z.taksaciya_versiya}?${z.taksaciya_aktivnaya ? " (??? ?????? ????????)" : " (?????????? ?? ???????)"}; ????? ???????? ?????? ???? ?????? ?? ??????.` : ""}
-        </div>
-      </div>
-    </>
-  );
-}
-
-function Pechat({ kniga, reload, oshibka, toast }) {
-  const n = kniga.nastroyki;
-  const posl = kniga.zapisi.filter((z) => z.razvorot).slice(-1)[0];
-  const [p, setP] = useState({ razvorot: posl?.razvorot || n.nachalo_razvorot, chast: "obe", s: 1, po: kniga.strok_na_razvorote, nomera: true, setka: true });
-  const [f, setF] = useState(() => ({ ...n, shiriny_1: (n.shiriny_1 || []).join("; "), shiriny_2: (n.shiriny_2 || []).join("; ") }));
-
-  const pechat = () => skachat(`/kniga-lvlr/vkleyka.docx?razvorot=${p.razvorot}&chast=${p.chast}&s=${p.s}&po=${p.po}&nomera_graf=${p.nomera}&setka=${p.setka}`,
-    `kniga_lvlr_razvorot_${p.razvorot}.docx`).catch(oshibka("?? ??????? ???????"));
-
-  const sohranit = async () => {
-    const chisla = (s) => String(s).split(/[;\s]+/).filter(Boolean).map((x) => Number(String(x).replace(",", ".")));
+  const naBumage = useCallback(async (id) => {
     try {
-      await api.put("/kniga-lvlr/nastroyki", {
-        nachalo_nomer: Number(f.nachalo_nomer),
-        nachalo_razvorot: Number(f.nachalo_razvorot),
-        nachalo_stroka: Number(f.nachalo_stroka),
-        kultury_s_goda: Number(f.kultury_s_goda),
-        shrift_pt: Number(f.shrift_pt),
-        nazvanie_lesnichestva: f.nazvanie_lesnichestva || "",
-        nazvanie_leshoza: f.nazvanie_leshoza || "",
-        shiriny_1: chisla(f.shiriny_1),
-        shiriny_2: chisla(f.shiriny_2),
-      });
-      toast.show({ tone: "success", title: "????????? ????? ?????????" });
+      await api.post(`/kniga-lvlr/${id}/na-bumage`, {});
+      toast.show({ tone: "success", title: "Отмечено: перенесено на бумагу" });
       reload();
-    } catch (e) { oshibka("?? ??????? ????????? ?????????")(e); }
-  };
+    } catch (e) {
+      oshibka("Не удалось обновить отметку")(e);
+    }
+  }, [reload, toast, oshibka]);
 
-  const sum = (s) => String(s).split(/[;\s]+/).filter(Boolean).reduce((a, x) => a + (Number(String(x).replace(",", ".")) || 0), 0);
+  const udalit = useCallback(async () => {
+    if (!red?.id) return;
+    if (!window.confirm(`Удалить запись №${red.nomer}?`)) return;
+    try {
+      setBusy(true);
+      await api.delete(`/kniga-lvlr/${red.id}`);
+      toast.show({ tone: "success", title: "Запись удалена" });
+      setRed(null);
+      setGrafy({});
+      await reload();
+      setTab("kniga");
+    } catch (e) {
+      oshibka("Не удалось удалить запись")(e);
+    } finally {
+      setBusy(false);
+    }
+  }, [red, reload, toast, oshibka]);
+
+  const otkrytDoc = useCallback((path) => {
+    window.open(`${API_BASE_URL}${path}`, "_blank");
+  }, []);
+
+  const predprosmotr = useCallback(async () => {
+    const did = delyankaId ? Number(delyankaId) : null;
+    const uid = uchastokId ? Number(uchastokId) : null;
+    if (!did && !uid) {
+      toast.show({ tone: "warning", title: "Укажите ID делянки или участка для предпросмотра" });
+      return;
+    }
+    try {
+      setBusy(true);
+      const q = did ? `delyanka_id=${did}` : `uchastok_id=${uid}`;
+      const r = await api.get(`/kniga-lvlr/predprosmotr?${q}`);
+      if (r?.grafy) setGrafy({ ...r.grafy });
+      toast.show({ tone: "success", title: "Данные подставлены (проверьте перед сохранением)" });
+    } catch (e) {
+      oshibka("Не удалось получить предпросмотр")(e);
+    } finally {
+      setBusy(false);
+    }
+  }, [delyankaId, uchastokId, toast, oshibka]);
+
+  const tabs = [["chto", "Что вписать"], ["kniga", "Книга (все записи)"], ["vpisat", "Ручная запись / правка"]];
 
   return (
-    <>
-      <div style={karta}>
-        <b>?????? ??????? (Word)</b>
-        <div className="flex flex-wrap items-end" style={{ gap: 10, marginTop: 8 }}>
-          <label style={{ fontSize: 12, color: C.muted }}>????????<br /><input className={inp} style={{ width: 80 }} type="number" min={1} value={p.razvorot} onChange={(e) => setP({ ...p, razvorot: Number(e.target.value) })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>?????<br />
-            <select className={inp} value={p.chast} onChange={(e) => setP({ ...p, chast: e.target.value })}>
-              <option value="obe">??? (2 ?????)</option>
-              <option value="1">????? 1 ? ??. 1?19</option>
-              <option value="2">????? 2 ? ??. 20?29</option>
-            </select>
-          </label>
-          <label style={{ fontSize: 12, color: C.muted }}>?????? ?<br /><input className={inp} style={{ width: 64 }} type="number" min={1} max={kniga.strok_na_razvorote} value={p.s} onChange={(e) => setP({ ...p, s: Number(e.target.value) })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>??<br /><input className={inp} style={{ width: 64 }} type="number" min={1} max={kniga.strok_na_razvorote} value={p.po} onChange={(e) => setP({ ...p, po: Number(e.target.value) })} /></label>
-          <label style={{ fontSize: 13 }}><input type="checkbox" checked={p.nomera} onChange={(e) => setP({ ...p, nomera: e.target.checked })} /> ?????? ????</label>
-          <label style={{ fontSize: 13 }}><input type="checkbox" checked={p.setka} onChange={(e) => setP({ ...p, setka: e.target.checked })} /> ?????</label>
-          <button type="button" onClick={pechat} style={btn}>??????? DOCX</button>
-          <a href={`${API_BASE_URL}/kniga-lvlr/kalibrovka.docx`} style={{ ...btn2, textDecoration: "none" }}>?????????? (??)</a>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ ...karta, background: C.moss }}>
+        <div style={{ fontSize: 20, fontWeight: 800, color: C.ink }}>
+          Книга учёта площадей с законченными лесовосстановительными работами (ЛВ и ЛР)
         </div>
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>
-          ???????? ??? ?????. ????????? ???????????? ??????? / 100%, ??? ???????????. ?????? ?????? ??? ???? ????? (?4 ??? ?3).
+        <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
+          Год записи определяется по документу-основанию (билет/акт/справка), а не по дате внесения. Существующие записи не перезаписываются автоматически.
         </div>
       </div>
 
-      <div style={karta}>
-        <b>????????? ?????</b>
-        <div className="flex flex-wrap items-end" style={{ gap: 10, marginTop: 8 }}>
-          <label style={{ fontSize: 12, color: C.muted }}>?????? ? ?<br /><input className={inp} style={{ width: 80 }} type="number" value={f.nachalo_nomer} onChange={(e) => setF({ ...f, nachalo_nomer: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>????????<br /><input className={inp} style={{ width: 80 }} type="number" value={f.nachalo_razvorot} onChange={(e) => setF({ ...f, nachalo_razvorot: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>?????? ?? ?????????<br /><input className={inp} style={{ width: 80 }} type="number" value={f.nachalo_stroka} onChange={(e) => setF({ ...f, nachalo_stroka: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>??????/???????? ? ????<br /><input className={inp} style={{ width: 90 }} type="number" value={f.kultury_s_goda} onChange={(e) => setF({ ...f, kultury_s_goda: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>?????, pt<br /><input className={inp} style={{ width: 70 }} type="number" step="0.5" value={f.shrift_pt} onChange={(e) => setF({ ...f, shrift_pt: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>??????????? (??? ?????)<br />
-            <input className={inp} style={{ width: 240 }} list="kniga-lesn" value={f.nazvanie_lesnichestva || ""} onChange={(e) => setF({ ...f, nazvanie_lesnichestva: e.target.value })} placeholder={kniga.svoe.lesnichestvo || "??? ? ????????"} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>??????<br />
-            <input className={inp} style={{ width: 240 }} list="kniga-lx" value={f.nazvanie_leshoza || ""} onChange={(e) => setF({ ...f, nazvanie_leshoza: e.target.value })} placeholder={kniga.svoe.leshoz || ""} /></label>
-          <datalist id="kniga-lesn">{[...new Set((kniga.lesnichestva || []).map((x) => x.lesnichestvo).filter(Boolean))].map((v) => <option key={v} value={v} />)}</datalist>
-          <datalist id="kniga-lx">{[...new Set((kniga.lesnichestva || []).map((x) => x.leshoz).filter(Boolean))].map((v) => <option key={v} value={v} />)}</datalist>
-        </div>
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 8, maxWidth: 900 }}>
-          ??? ?? ????? ?????? ?? ????????? ???? ????????: ???????/???????? ?? ?????? ????? ????????? ??????????, ?? ?? ????? ???????, ???????? ???.
-          ??? ?????? ? ????? ??????? ?? ????????? (?????/???/???????), ? ?? ?? ???? ????????.
-        </div>
-        {kniga.lesnichestva?.length > 0 && (
-          <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>
-            ??????????? ? ??????:{" "}
-            {Object.entries((kniga.lesnichestva || []).reduce((a, x) => { if (x.lesnichestvo) a[x.lesnichestvo] = (a[x.lesnichestvo] || 0) + (x.delyanok || 0); return a; }, {}))
-              .sort((a, b) => b[1] - a[1])
-              .map(([ln, k], i) => (
-                <span key={ln}>{i > 0 && " ? "}
-                  <button type="button" className="underline" title="???????" onClick={() => setF({ ...f, nazvanie_lesnichestva: ln })}
-                    style={{ fontWeight: ln === kniga.svoe?.lesnichestvo ? 700 : 400, color: ln === kniga.svoe?.lesnichestvo ? C.pine : C.muted }}>{ln}</button> ({k})
-                </span>
-              ))}
-          </div>
-        )}
-        <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-          <label style={{ fontSize: 12, color: C.muted }}>?????? ???? ????? 1 (19 ????, ??) ? ????? {sum(f.shiriny_1).toFixed(2)} ??
-            <input className={inp + " w-full"} value={f.shiriny_1} onChange={(e) => setF({ ...f, shiriny_1: e.target.value })} /></label>
-          <label style={{ fontSize: 12, color: C.muted }}>?????? ???? ????? 2 (10 ????, ??) ? ????? {sum(f.shiriny_2).toFixed(2)} ??
-            <input className={inp + " w-full"} value={f.shiriny_2} onChange={(e) => setF({ ...f, shiriny_2: e.target.value })} /></label>
-        </div>
-        <button type="button" onClick={sohranit} style={{ ...btn, marginTop: 10 }}>????????? ?????????</button>
+      <div className="flex gap-2 flex-wrap">
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            style={{ ...btn2, background: tab === id ? "#4f7a57" : "#fff", color: tab === id ? "#fff" : C.ink, borderColor: tab === id ? "#4f7a57" : C.line }}
+          >
+            {label}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        <button type="button" style={btn2} onClick={reload} disabled={busy}>{busy ? "..." : "Обновить"}</button>
       </div>
-    </>
+
+      {tab === "chto" && vpisat && (
+        <ChtoVpisat d={vpisat} kniga={kniga} vseRubki={vseRubki} setVseRubki={setVseRubki} reload={reload} oshibka={oshibka} otkryt={otkryt} />
+      )}
+      {tab === "chto" && !vpisat && <div style={{ ...karta, color: C.muted }}>Загрузка…</div>}
+
+      {tab === "kniga" && (
+        <div style={karta}>
+          <div className="flex items-center justify-between gap-2 flex-wrap" style={{ marginBottom: 10 }}>
+            <b>Записи книги ({kniga.length})</b>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" style={btn2} onClick={() => otkrytDoc("/kniga-lvlr/vkleyka.docx?razvorot=1&chast=obe&s=1&po=19")}>Вклейка (Word)</button>
+              <button type="button" style={btn2} onClick={() => otkrytDoc("/kniga-lvlr/kalibrovka.docx")}>Калибровка (Word)</button>
+              <button type="button" style={btn} onClick={() => { nachatNovuyu(); setTab("vpisat"); }}>Новая запись</button>
+            </div>
+          </div>
+          <KnigaTablica zapisi={kniga} zagolovki={zagolovki} nomera={[...CHAST_1, 17,18,19,20,21,22,23].filter((v,i,a)=>a.indexOf(v)===i)} naPechat={naBumage} vybrat={otkryt} />
+        </div>
+      )}
+
+      {tab === "vpisat" && (
+        <div style={karta}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <b>{red?.id ? `Запись №${red.nomer || red.id}` : "Новая запись в книгу"}</b>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" style={btn2} onClick={nachatNovuyu}>Очистить</button>
+              {red?.id && <button type="button" style={btnDanger} onClick={udalit} disabled={busy}>Удалить</button>}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap" style={{ gap: 10, marginTop: 10 }}>
+            <label style={{ fontSize: 12, color: C.muted }}>Номер<br />
+              <input value={nomer} onChange={(e) => setNomer(e.target.value)} placeholder="авто" disabled={!!red?.id} style={{ width: 100, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", background: red?.id ? "#f3f5f2" : "#fff" }} />
+            </label>
+            <label style={{ fontSize: 12, color: C.muted }}>Год<br />
+              <input value={god} onChange={(e) => setGod(e.target.value)} placeholder="2026" disabled={!!red?.id} style={{ width: 100, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", background: red?.id ? "#f3f5f2" : "#fff" }} />
+            </label>
+            <label style={{ fontSize: 12, color: C.muted }}>Разворот<br />
+              <input value={razvorot} onChange={(e) => setRazvorot(e.target.value)} disabled={!!red?.id} style={{ width: 90, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", background: red?.id ? "#f3f5f2" : "#fff" }} />
+            </label>
+            <label style={{ fontSize: 12, color: C.muted }}>Строка<br />
+              <input value={stroka} onChange={(e) => setStroka(e.target.value)} disabled={!!red?.id} style={{ width: 90, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", background: red?.id ? "#f3f5f2" : "#fff" }} />
+            </label>
+            <label style={{ fontSize: 12, color: C.muted }}>ID делянки<br />
+              <input value={delyankaId} onChange={(e) => setDelyankaId(e.target.value)} placeholder="напр. 12" style={{ width: 110, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }} />
+            </label>
+            <label style={{ fontSize: 12, color: C.muted }}>ID участка ЛК<br />
+              <input value={uchastokId} onChange={(e) => setUchastokId(e.target.value)} placeholder="напр. 12" style={{ width: 120, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }} />
+            </label>
+            <div style={{ display: "flex", alignItems: "flex-end" }}>
+              <button type="button" style={btn2} onClick={predprosmotr} disabled={busy}>Подставить из документов</button>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 1 (графы 1–16)</div>
+            {gruppa(CHAST_1, grafy, zagolovki, setGrafy)}
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 2 (графы 17–23)</div>
+            {gruppa(CHAST_2.filter((n) => n > 6), grafy, zagolovki, setGrafy)}
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <label style={{ fontSize: 12, color: C.muted, display: "block" }}>Примечание<br />
+              <input value={primechanie} onChange={(e) => setPrimechanie(e.target.value)} style={{ width: "100%", maxWidth: 720, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px" }} />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap" style={{ gap: 8, marginTop: 12 }}>
+            <button type="button" disabled={busy} onClick={() => sohranit(false)} style={btn}>Сохранить</button>
+            <button type="button" disabled={busy} onClick={() => sohranit(true)} style={btn2}>Сохранить и отметить «на бумаге»</button>
+            {red?.id && <button type="button" disabled={busy} onClick={() => naBumage(red.id)} style={btn2}>Отметить «на бумаге»</button>}
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, color: C.muted }}>
+            Подсказка: год берётся по документу-основанию. Поле «Год» можно задать вручную (например, для старых записей 2025 года).
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
-
