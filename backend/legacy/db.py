@@ -1577,6 +1577,14 @@ CREATE TABLE IF NOT EXISTS taxation_version (
 """
 
 
+
+
+def ensure_delyanka_hoz_columns(conn) -> None:
+    """???. ?????? ??????? (??????/?????????) ? ???????????? ?????????????."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(delyanka)").fetchall()}
+    if "hoz_sekciya" not in cols:
+        conn.execute("ALTER TABLE delyanka ADD COLUMN hoz_sekciya TEXT")
+        conn.commit()
 def ensure_taxation_version_schema(conn) -> None:
     """Идемпотентно: создаёт таблицу версий, добавляет lesnichestvo.version_id
     (с пересборкой таблицы, потому что старый UNIQUE(name) не даёт хранить

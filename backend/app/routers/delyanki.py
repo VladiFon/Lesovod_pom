@@ -548,16 +548,120 @@ def _klyuchi_vydelov(conn, delyanka_id: int) -> set:
     }
 
 
+
+def _norm_key(v):
+    return re.sub(r"\s+", "", str(v or "")).lower()
+
+
+def _item_match_key(it):
+    return (_norm_key(it.get("lesnichestvo")), _norm_key(it.get("kvartal")), _norm_key(it.get("vydel")), _norm_key(it.get("lesoseka_nomer")))
+
+
+def _safe_float(v):
+    try:
+        if v is None or v == "":
+            return None
+        return float(str(v).replace(",", "."))
+    except Exception:
+        return None
+
+
+def _item_hvorost_porody(item):
+    raw = item.get("mdo_raw_json")
+    try:
+        mdo = json.loads(raw) if raw else {}
+    except Exception:
+        mdo = {}
+    vol = (mdo or {}).get("poroda_volumes") or {}
+    out = {}
+    for p, v in vol.items():
+        if p == "Итого по лесосеке" or not isinstance(v, dict):
+            continue
+        nel = _safe_float(v.get("nelikvid")) or 0.0
+        krona = _safe_float(v.get("likvid_iz_krony")) or 0.0
+        if nel > 0 or krona > 0:
+            out[p] = {"nelikvid": round(nel, 4), "likvid_iz_krony": round(krona, 4)}
+    return out
+
+
+def _item_snapshot(it):
+    return {
+        "ploshad": _safe_float(it.get("ploshad")),
+        "vyrubaemyy_zapas": _safe_float(it.get("vyrubaemyy_zapas")),
+        "sostav": it.get("sostav") or "",
+        "vozrast": it.get("vozrast") or "",
+        "hvorost_porody": _item_hvorost_porody(it),
+        "mdo_source_file": it.get("mdo_source_file") or "",
+    }
+
+
+def _build_import_conflict(conn, new_id: int, existing_id: int, existing_nazv: str):
+    """Сравнить импортированную (новую) делянку с существующей и вернуть предложение обновления."""
+    _nd, new_items = delyanka.get_delyanka_full(conn, new_id)
+    _ed, ex_items = delyanka.get_delyanka_full(conn, existing_id)
+    new_by_key = {_item_match_key(it): it for it in new_items}
+    ex_by_key = {_item_match_key(it): it for it in ex_items}
+    diffs = []
+    all_keys = list(dict.fromkeys([_item_match_key(it) for it in new_items] + [_item_match_key(it) for it in ex_items]))
+    for k in all_keys:
+        ni = new_by_key.get(k)
+        ei = ex_by_key.get(k)
+        label = f"кв.{(ni or ei or {}).get('kvartal','?')} выд.{(ni or ei or {}).get('vydel','?')}"
+        if ni and not ei:
+            diffs.append({
+                "type": "new_item",
+                "label": label,
+                "incoming": _item_snapshot(ni),
+                "existing_item_id": None,
+                "incoming_mdo_raw_json": ni.get("mdo_raw_json"),
+                "incoming_fields": {f: ni.get(f) for f in ["lesxoz","lesnichestvo","kvartal","vydel","lesoseka_nomer","kategoriya_lesov","ploshad","zapas_na_ga","vyrubaemyy_zapas","proishozhdenie","sostav","vozrast","polnota","tip_lesa","bonitet","krasnaya_kniga","mdo_source_file","mdo_raw_json"]},
+            })
+            continue
+        if ei and not ni:
+            continue
+        ns = _item_snapshot(ni)
+        es = _item_snapshot(ei)
+        changes = []
+        for field, name in [("ploshad","Площадь"), ("vyrubaemyy_zapas","Вырубаемый запас"), ("sostav","Состав"), ("vozrast","Возраст")]:
+            if str(ns.get(field) or "") != str(es.get(field) or ""):
+                changes.append({"field": field, "name": name, "old": es.get(field), "new": ns.get(field)})
+        np = ns.get("hvorost_porody") or {}
+        ep = es.get("hvorost_porody") or {}
+        hv_changes = []
+        for por in sorted(set(np.keys()) | set(ep.keys())):
+            nnel = (np.get(por) or {}).get("nelikvid", 0.0)
+            enel = (ep.get(por) or {}).get("nelikvid", 0.0)
+            if abs(float(nnel) - float(enel)) > 0.001:
+                hv_changes.append({"poroda": por, "old_nelikvid": enel, "new_nelikvid": nnel, "new_likvid_iz_krony": (np.get(por) or {}).get("likvid_iz_krony", 0.0)})
+        if changes or hv_changes or (ni.get("mdo_raw_json") and ni.get("mdo_raw_json") != ei.get("mdo_raw_json")):
+            diffs.append({
+                "type": "changed_item",
+                "label": label,
+                "existing_item_id": ei.get("id"),
+                "existing": es,
+                "incoming": ns,
+                "changes": changes,
+                "hvorost_changes": hv_changes,
+                "incoming_mdo_raw_json": ni.get("mdo_raw_json"),
+                "incoming_fields": {f: ni.get(f) for f in ["ploshad","vyrubaemyy_zapas","sostav","vozrast","polnota","tip_lesa","mdo_source_file","mdo_raw_json"]},
+            })
+    has_changes = any(d.get("type") == "new_item" or d.get("changes") or d.get("hvorost_changes") or ((d.get("incoming") or {}).get("mdo_source_file") != (d.get("existing") or {}).get("mdo_source_file")) for d in diffs)
+    has_hvorost = any((d.get("incoming") or {}).get("hvorost_porody") for d in diffs)
+    return {
+        "existing_delyanka_id": existing_id,
+        "existing_nazvanie": existing_nazv,
+        "has_changes": has_changes,
+        "has_hvorost": has_hvorost,
+        "diffs": diffs,
+    }
+
 def _ubrat_povtory(conn, new_ids: List[int]) -> tuple:
-    """Повторный импорт того же МДО создавал вторую такую же делянку (Влад,
-    03.11.2026: «почему дублируются делянки» — кв.71 выд.2,8,9 лесосека №8
-    дважды). Новая делянка, у которой те же выделы и лесосека, что у уже
-    существующей, сразу удаляется, а в ответ идёт, какая уже есть."""
-    ostavleny, uzhe_est = [], []
+    """Удалить только что созданные дубли такой же делянки.
+    Возвращает (оставленные, уже_есть, конфликты_для_обновления)."""
+    ostavleny, uzhe_est, conflicts = [], [], []
     for i, new_id in enumerate(new_ids):
         klyuchi = _klyuchi_vydelov(conn, new_id)
         twin = None
-        # С уже бывшими делянками и с теми, что этот же импорт создал раньше.
         ne_smotret = new_ids[i:]
         if klyuchi and all(k[1] and k[2] for k in klyuchi):
             for (other_id, nazv) in conn.execute(
@@ -568,11 +672,16 @@ def _ubrat_povtory(conn, new_ids: List[int]) -> tuple:
                     twin = (other_id, nazv)
                     break
         if twin:
+            try:
+                conflict = _build_import_conflict(conn, new_id, twin[0], twin[1])
+            except Exception:
+                conflict = {"existing_delyanka_id": twin[0], "existing_nazvanie": twin[1], "has_changes": False, "has_hvorost": False, "diffs": []}
             delyanka.delete_delyanka(conn, new_id)
             uzhe_est.append({"id": twin[0], "nazvanie": twin[1]})
+            conflicts.append(conflict)
         else:
             ostavleny.append(new_id)
-    return ostavleny, uzhe_est
+    return ostavleny, uzhe_est, conflicts
 
 
 def _run_import_mdo(task_id: str, rtf_paths: List[str], merge_into_one: bool):
@@ -614,7 +723,7 @@ def _run_import_mdo(task_id: str, rtf_paths: List[str], merge_into_one: bool):
                 "not_found_in_taxation": [nf for r in results for nf in r[2]],
                 "errors": [{"file": e[0], "error": e[1]} for e in errors],
             }
-        result["delyanka_ids"], result["uzhe_est"] = _ubrat_povtory(conn, result["delyanka_ids"])
+        result["delyanka_ids"], result["uzhe_est"], result["conflicts"] = _ubrat_povtory(conn, result["delyanka_ids"])
         webext.set_task_done(conn, task_id, result=result)
     except Exception as e:  # noqa: BLE001
         webext.set_task_error(conn, task_id, str(e))
@@ -651,6 +760,76 @@ def import_mdo(
 
 class ResolveVydelIn(BaseModel):
     answer: str = ""
+
+
+class ApplyImportIn(BaseModel):
+    existing_delyanka_id: int
+    existing_item_id: int | None = None
+    incoming_fields: dict = {}
+    apply_fields: list[str] = []
+    add_hvorost_porody: list[str] = []  # породы хвороста (из МДО) добавить в учёт/лимит
+    set_hvorost_source_mdo: bool = True
+
+
+@router.post("/import-mdo/apply-update")
+def apply_import_update(payload: ApplyImportIn,
+                        user=Depends(require_permission("delyanka.edit")),
+                        conn=Depends(get_conn)):
+    """Применить обновление существующей делянки по данным нового МДО (из конфликта импорта)."""
+    d, items = delyanka.get_delyanka_full(conn, payload.existing_delyanka_id)
+    if d is None:
+        raise HTTPException(404, "Делянка не найдена")
+
+    item = None
+    if payload.existing_item_id:
+        item = next((it for it in items if it.get("id") == payload.existing_item_id), None)
+    if item is None and items:
+        item = items[0]
+    if item is None:
+        raise HTTPException(404, "Выдел делянки не найден")
+
+    allowed = {"ploshad","vyrubaemyy_zapas","sostav","vozrast","polnota","tip_lesa","mdo_source_file","mdo_raw_json","kategoriya_lesov","zapas_na_ga","proishozhdenie","bonitet","krasnaya_kniga","lesoseka_nomer","lesxoz","lesnichestvo","kvartal","vydel"}
+    fields = {}
+    for k in (payload.apply_fields or []):
+        if k in allowed and k in (payload.incoming_fields or {}):
+            fields[k] = payload.incoming_fields.get(k)
+    # always allow mdo_raw_json if asked explicitly or if any field applied and present
+    if "mdo_raw_json" in (payload.apply_fields or []) and payload.incoming_fields.get("mdo_raw_json"):
+        fields["mdo_raw_json"] = payload.incoming_fields.get("mdo_raw_json")
+    if "mdo_source_file" in (payload.apply_fields or []) and payload.incoming_fields.get("mdo_source_file"):
+        fields["mdo_source_file"] = payload.incoming_fields.get("mdo_source_file")
+
+    if fields:
+        delyanka.update_delyanka_item(conn, item["id"], **fields)
+
+    hvorost_info = None
+    if payload.add_hvorost_porody:
+        try:
+            import hvorost as _h
+            _h.ensure(conn)
+            if payload.set_hvorost_source_mdo:
+                # merge with existing selected porody
+                existing = _h.vybrannye_porody(conn, [payload.existing_delyanka_id]).get(payload.existing_delyanka_id)
+                if existing is None:
+                    # None means "all available" - keep as all by including new + existing available
+                    # compute available from updated item
+                    d2, items2 = delyanka.get_delyanka_full(conn, payload.existing_delyanka_id)
+                    avail = []
+                    for it in items2:
+                        avail.extend(list(_h.mdo_porody_options(it).keys()))
+                    merged = list(dict.fromkeys(avail))
+                else:
+                    merged = list(dict.fromkeys(list(existing) + list(payload.add_hvorost_porody)))
+                _h.set_istochnik(conn, payload.existing_delyanka_id, "mdo", porody=merged)
+            else:
+                existing = _h.vybrannye_porody(conn, [payload.existing_delyanka_id]).get(payload.existing_delyanka_id) or []
+                merged = list(dict.fromkeys(list(existing) + list(payload.add_hvorost_porody)))
+                _h.set_porody(conn, payload.existing_delyanka_id, merged)
+            hvorost_info = {"selected_porody": merged}
+        except Exception as e:
+            raise HTTPException(400, f"Не удалось обновить хворост: {e}") from e
+
+    return {"ok": True, "delyanka_id": payload.existing_delyanka_id, "updated_item_id": item["id"], "updated_fields": list(fields.keys()), "hvorost": hvorost_info}
 
 
 @router.post("/import-mdo/{task_id}/resolve-vydel")

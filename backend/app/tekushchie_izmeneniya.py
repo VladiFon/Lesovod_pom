@@ -492,7 +492,8 @@ def _kultury(conn, god: int, lesnichestvo: str, result: dict, taxation: dict) ->
                 ], dop=dop)
 
         # --- Прил. 14: списание в отчётном году
-        spisanie = [m for m in journal if m["tip"] == TIP_SPISANIE and _year_of(m["data"]) == god]
+        spisanie = [m for m in journal if m["tip"] == TIP_SPISANIE and _year_of(m["data"]) == god
+                    and m.get("dannye", {}).get("status_akta") != "ожидает_акта"]
         if spisanie:
             m = spisanie[-1]
             d = m["dannye"]

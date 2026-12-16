@@ -52,7 +52,8 @@ const INVENTORY_TYPES = new Set([
 
 const STATUS_TRIGGER_TYPES = {
   "Перевод в покрытые лесом земли": "переведён",
-  "Списание": "списан",
+  // "Списание" не меняет статус автоматически: участок считается списанным
+  // только после одобрения лесхоза и оформления акта списания.
 };
 
 const UCHASTOK_FIELDS = [
@@ -682,10 +683,16 @@ function UchastokDetail({ uchastokId, onListChanged }) {
   };
 
   const handleStatusChange = async (status) => {
+    if (status === "списан") {
+      const ok = window.confirm(
+        "Оформить списание участка?\n\nСписывать можно только после одобрения лесхоза и выдачи акта списания. Если акт уже оформлен, нажмите OK."
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       await api.patch(`/lesokultury/uchastki/${uchastokId}`, { status });
-      toast.show({ tone: "success", title: status === "списан" ? "Участок списан" : "Статус обновлён" });
+      toast.show({ tone: "success", title: status === "списан" ? "Участок списан (акт оформлен)" : "Статус обновлён" });
       onListChanged();
       await load();
     } catch (e) {
@@ -755,6 +762,11 @@ function UchastokDetail({ uchastokId, onListChanged }) {
           <div className="flex items-center gap-2 shrink-0">
             <QgisButton tip="lesokultury" id={uchastok.id} kvartal={uchastok.kvartal} vydel={String(uchastok.vydel || "").split(/[,;]/)[0]}
               lesnichestvo={uchastok.lesnichestvo} nazvanie={`кв. ${uchastok.kvartal || "—"} / выд. ${uchastok.vydel || "—"}`} />
+            {uchastok.status !== "активен" && (
+              <Button variant="secondary" size="sm" onClick={() => handleStatusChange("активен")} disabled={saving}>
+                ↩ Вернуть в активные
+              </Button>
+            )}
             {uchastok.status !== "переведён" && (
               <Button variant="secondary" size="sm" onClick={() => handleStatusChange("переведён")} disabled={saving}>
                 🌲 В покрытые лесом
@@ -762,7 +774,7 @@ function UchastokDetail({ uchastokId, onListChanged }) {
             )}
             {uchastok.status !== "списан" && (
               <Button variant="secondary" size="sm" onClick={() => handleStatusChange("списан")} disabled={saving}>
-                🗄️ Списать
+                🗄️ Оформить списание (акт)
               </Button>
             )}
             <Button variant="danger" size="sm" onClick={handleDelete} loading={deleting}>Удалить</Button>

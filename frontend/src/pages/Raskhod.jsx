@@ -582,6 +582,7 @@ function NaryadModal({ open, onClose, itemId, porody, editing, prefill, onSaved,
   };
   const addRow = () => setPozitsii((rows) => [...rows, emptyPozitsiya()]);
   const removeRow = (idx) => setPozitsii((rows) => rows.filter((_, i) => i !== idx));
+  const itogoNaryada = pozitsii.reduce((sum, p) => sum + (Number(p.obyom) || 0), 0);
 
   const handleSubmit = async () => {
     if (!data.trim()) {
@@ -697,6 +698,10 @@ function NaryadModal({ open, onClose, itemId, porody, editing, prefill, onSaved,
             ))}
           </div>
           <Button variant="ghost" size="sm" onClick={addRow} className="mt-2">+ Позиция</Button>
+          <div className="mt-2 flex items-center justify-between rounded-md border border-border bg-surface-alt px-3 py-2">
+            <span className="text-xs font-semibold text-muted-2 uppercase tracking-wide">Итого по наряду</span>
+            <span className="text-sm font-bold text-pine">{fmtM3(itogoNaryada)} м³</span>
+          </div>
         </div>
       </div>
     </Modal>
@@ -1760,6 +1765,7 @@ function ItemWorkspace({ item, delyankaId, egaisVersion, onOpenEgaisReview, zago
                       <span className="text-[12px] text-muted-2" style={MONO_STYLE}>{n.data || "—"}</span>
                       <span className="text-[13px] font-bold text-pine">№ {n.nomer_naryada || "—"}</span>
                       <span className="text-[12px] text-muted-2" style={MONO_STYLE}>{n.ploshad ? `${n.ploshad} га` : "— га"}</span>
+                      <span className="text-[12px] font-bold text-ink" style={MONO_STYLE}>Итого: {fmtM3(naryadObyom(n))} м³</span>
                     </div>
                     <div className="text-[13px] text-ink mt-[3px]">
                       {n.pozitsii?.length

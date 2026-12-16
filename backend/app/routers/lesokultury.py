@@ -648,15 +648,16 @@ def _record_field_card(conn, uchastok_id: int, user: dict, body: FieldCardBase, 
             sotrudnik_id=sotrudnik_id,
         )
     elif reshenie == "списать":
+        # Полевая карточка может фиксировать РЕКОМЕНДАЦИЮ к списанию, но участок
+        # считается списанным только когда лесхоз одобрил списание и выдан акт.
+        # Поэтому статус здесь не меняем; акт оформляется отдельным действием.
         prichina = body.prichina_spisaniya.strip()
         perevod_id = legacy_db.add_lesokultury_meropriyatie(
             conn, uchastok_id, TIP_SPISANIE, data,
-            primechaniya=f"{source}; причина: {prichina}",
-            dannye={"prichina": prichina},
+            primechaniya=f"{source}; рекомендация к списанию (акт лесхоза не оформлен); причина: {prichina}",
+            dannye={"prichina": prichina, "status_akta": "ожидает_акта"},
             sotrudnik_id=sotrudnik_id,
         )
-        legacy_db.update_lesokultury_uchastok(conn, uchastok_id, status=STATUS_SPISAN)
-        status = STATUS_SPISAN
 
     return {
         "id": meropriyatie_id,
