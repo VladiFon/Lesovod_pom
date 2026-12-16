@@ -385,12 +385,14 @@ def list_delyanka_items_for_map(conn):
 
 
 def list_delyanki(conn, status=None):
-    """status=None (по умолчанию) — все делянки, как раньше (экран
-    "Делянки" сам показывает/прячет архив чекбоксом). Передайте
-    status="активна", чтобы получить только делянки, прошедшие активацию
-    (см. activate_delyanka) — так фильтруют расход и акты освидетельствования,
-    куда черновики попадать не должны."""
+    """status=None ? ???, ????? ?????????. ?????????? ????? hoz_sekciya (??????/?????????)."""
+    try:
+        import db as _db
+        _db.ensure_delyanka_hoz_columns(conn)
+    except Exception:
+        pass
     q = """SELECT d.id, d.nazvanie, d.status, d.created_at,
+                  d.hoz_sekciya,
                   COUNT(i.id) as n_items,
                   GROUP_CONCAT(DISTINCT i.kategoriya_lesov) as kategorii
            FROM delyanka d LEFT JOIN delyanka_item i ON i.delyanka_id = d.id"""
@@ -400,12 +402,17 @@ def list_delyanki(conn, status=None):
         params = (status,)
     q += " GROUP BY d.id ORDER BY d.id DESC"
     rows = conn.execute(q, params).fetchall()
-    cols = ["id", "nazvanie", "status", "created_at", "n_items", "kategorii"]
+    cols = ["id", "nazvanie", "status", "created_at", "hoz_sekciya", "n_items", "kategorii"]
     return [dict(zip(cols, r)) for r in rows]
 
 
 def get_delyanka_full(conn, delyanka_id):
     _ensure_abris_column(conn)
+    try:
+        import db as _db
+        _db.ensure_delyanka_hoz_columns(conn)
+    except Exception:
+        pass
     row = conn.execute("SELECT * FROM delyanka WHERE id=?", (delyanka_id,)).fetchone()
     if not row:
         return None, []
@@ -428,7 +435,20 @@ def get_delyanka_full(conn, delyanka_id):
 
 
 def update_delyanka_fields(conn, delyanka_id, **fields):
-    """Обновляет текстовые поля делянки (прочие поля акта, состав комиссии и т.п.)."""
+    """???????? ???????????? ???? ??????? (?????? ????, ??????, ???????? ? ?.?.)."""
+    if "hoz_sekciya" in fields:
+        v = fields["hoz_sekciya"]
+        if v is None or str(v).strip() == "":
+            fields["hoz_sekciya"] = None
+        else:
+            vv = str(v).strip().lower()
+            mapping = {
+                "??????": "??????", "budget": "??????", "byudzhet": "??????", "?": "??????",
+                "?????????": "?????????", "?????????": "?????????", "hozraschet": "?????????", "???": "?????????", "?": "?????????",
+            }
+            if vv not in mapping:
+                raise ValueError("hoz_sekciya: ????????? '??????', '?????????' ??? ?????")
+            fields["hoz_sekciya"] = mapping[vv]
     if "chleny" in fields:
         fields["chleny_json"] = json.dumps(fields.pop("chleny"), ensure_ascii=False)
     if "gotovnost_komissiya" in fields:

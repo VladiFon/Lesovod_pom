@@ -197,6 +197,22 @@ def _god(s) -> Optional[int]:
     return int(m.group()) if m else None
 
 
+def god_dokumenta_delyanki(d: Optional[dict], akt: Optional[dict] = None, st: Optional[dict] = None) -> Optional[int]:
+    """??? ?????????-????????? ??? ?????? ?????.
+
+    ?????????: ???? ????????????? ?????? -> ???? ???? ???????????????????
+    -> ???? ??????? ????????? ?????????. ??? ??? ?????/?????????, ? ??
+    ??? ???????????? ???????? ?????? ? ?????.
+    """
+    d = d or {}
+    akt = akt or {}
+    st = st or {}
+    return (_god(d.get("data_lesorubochnogo_bileta"))
+            or _god(akt.get("act_date"))
+            or _god(st.get("spravka_data")))
+
+
+
 def _kd(s) -> str:
     """Дата коротко для узкой графы: 03.10.2026 → 03.10.26."""
     d = _d(s)
@@ -431,13 +447,13 @@ def avto_iz_delyanki(conn, did, version_id=None) -> Dict[int, str]:
     g: Dict[int, str] = {2: _mesto_delyanki(d)}
     kody = vid_rubki_kody(d)
     if set(kody) & SPLOSHNYE_KODY:
-        g[3] = "вырубка"
+        g[3] = "???????"
     akt = _akt(conn, did) or {}
     st = _storonnyaya(d)
-    god = _god(d.get("data_lesorubochnogo_bileta")) or _god(akt.get("act_date")) or _god(st.get("spravka_data"))
+    god = god_dokumenta_delyanki(d, akt, st)
     bilet = str(d.get("nomer_lesorubochnogo_bileta") or "").strip()
     if bilet or god:
-        g[5] = " / ".join(x for x in (f"№{bilet}" if bilet else "", str(god or "")) if x)
+        g[5] = " / ".join(x for x in (f"?{bilet}" if bilet else "", str(god or "")) if x)
     pl = sum(_num(it.get("ploshad")) or 0 for it in items)
     if pl:
         g[6] = fmt(pl)
@@ -564,17 +580,40 @@ def _zapis(r) -> dict:
     return z
 
 
+def _versii_taksacii(conn) -> Dict[int, str]:
+    try:
+        rows = conn.execute("SELECT id, nazvanie FROM taxation_version").fetchall()
+    except Exception:
+        return {}
+    return {int(r[0]): (r[1] or f"?????? {r[0]}") for r in rows}
+
+
 def zapisi(conn) -> List[dict]:
     ensure(conn)
     rows = [_zapis(r) for r in conn.execute(f"SELECT {', '.join(_COLS)} FROM kniga_lvlr ORDER BY nomer").fetchall()]
     n = nastroyki(conn)
+    versii = _versii_taksacii(conn)
+    active_ver = None
+    try:
+        active_ver = legacy_db.get_active_taxation_version(conn)
+    except Exception:
+        active_ver = None
     kursor = (n["nachalo_razvorot"] - 1) * STROK_NA_RAZVOROTE + (n["nachalo_stroka"] - 1)
     for z in rows:
+        vid = z.get("taxation_version_id")
+        if vid is not None:
+            z["taksaciya_versiya_id"] = int(vid)
+            z["taksaciya_versiya"] = versii.get(int(vid), f"?????? {int(vid)}")
+            z["taksaciya_aktivnaya"] = bool(active_ver is not None and int(vid) == int(active_ver))
+        else:
+            z["taksaciya_versiya_id"] = None
+            z["taksaciya_versiya"] = None
+            z["taksaciya_aktivnaya"] = False
         if z["nomer"] < n["nachalo_nomer"]:
             z["razvorot"] = z["stroka"] = None
             continue
         strok = max(1, min(int(z["strok"] or 1), 3))
-        # Запись не переносится через разворот — начинается на следующем.
+        # ??????? ?? ????????? ????????, ???? ?????? ?? ?????????? ? ?????.
         if kursor % STROK_NA_RAZVOROTE + strok > STROK_NA_RAZVOROTE:
             kursor += STROK_NA_RAZVOROTE - kursor % STROK_NA_RAZVOROTE
         z["razvorot"] = kursor // STROK_NA_RAZVOROTE + 1
@@ -594,31 +633,49 @@ def sleduyushchiy_nomer(conn) -> int:
     return max((r[0] or 0) + 1, n["nachalo_nomer"])
 
 
+def _god_zapisi_delyanki(conn, did: int) -> Optional[int]:
+    d = _delyanka(conn, did)
+    if d is None:
+        return None
+    return god_dokumenta_delyanki(d, _akt(conn, did), _storonnyaya(d))
+
+
+def _god_zapisi_spisaniya(conn, uid: int) -> Optional[int]:
+    u = _uchastok(conn, uid)
+    if u is None:
+        return None
+    m = spisanie_uchastka(u) or {}
+    return (_god((m.get("dannye") or {}).get("akt_data"))
+            or _god(m.get("data"))
+            or _god(u.get("god_sozdaniya")))
+
+
 def sozdat(conn, delyanka_id=None, uchastok_id=None, grafy=None, god=None, vid=None) -> dict:
     ensure(conn)
     version_id = legacy_db.get_active_taxation_version(conn)
     if vid == VID_SPISANIE:
         if not uchastok_id:
-            raise ValueError("Для списания нужен участок культур")
+            raise ValueError("??? ?????? ???????? ????? ??????? ??")
         if conn.execute("SELECT 1 FROM kniga_lvlr WHERE uchastok_id = ? AND vid = ?", (uchastok_id, vid)).fetchone():
-            raise ValueError("Списание этого участка уже есть в книге")
+            raise ValueError("???????? ????? ??????? ??? ???? ? ?????")
         g = avto_iz_spisaniya(conn, uchastok_id, version_id)
         for k, v in (grafy or {}).items():
             if int(k) in GRAFY:
                 g[int(k)] = str(v or "").strip()
         nomer = sleduyushchiy_nomer(conn)
+        god_zapisi = _god(god) or (int(god) if str(god or "").strip().isdigit() else None) or _god_zapisi_spisaniya(conn, uchastok_id) or date.today().year
         cur = conn.execute(
             "INSERT INTO kniga_lvlr(nomer, god, uchastok_id, vid, grafy_json, taxation_version_id) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (nomer, god or date.today().year, uchastok_id, vid,
+            (nomer, god_zapisi, uchastok_id, vid,
              json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False), version_id))
         conn.commit()
         return zapis(conn, cur.lastrowid)
     if delyanka_id and conn.execute("SELECT 1 FROM kniga_lvlr WHERE delyanka_id = ?", (delyanka_id,)).fetchone():
-        raise ValueError("Эта делянка уже есть в книге")
+        raise ValueError("??? ??????? ??? ???? ? ?????")
     if uchastok_id and conn.execute("SELECT 1 FROM kniga_lvlr WHERE uchastok_id = ? AND COALESCE(vid, '') != ?",
                                     (uchastok_id, VID_SPISANIE)).fetchone():
-        raise ValueError("Этот участок культур уже есть в книге")
+        raise ValueError("???? ??????? ?? ??? ???? ? ?????")
     g = {}
     if delyanka_id or uchastok_id:
         g = avto(conn, {"delyanka_id": delyanka_id, "uchastok_id": uchastok_id,
@@ -630,10 +687,17 @@ def sozdat(conn, delyanka_id=None, uchastok_id=None, grafy=None, god=None, vid=N
         if k in GRAFY:
             g[k] = str(v or "").strip()
     nomer = sleduyushchiy_nomer(conn)
+    god_zapisi = _god(god) or (int(god) if str(god or "").strip().isdigit() else None)
+    if god_zapisi is None and delyanka_id:
+        god_zapisi = _god_zapisi_delyanki(conn, delyanka_id)
+    if god_zapisi is None and uchastok_id:
+        god_zapisi = _god_zapisi_spisaniya(conn, uchastok_id)
+    if god_zapisi is None:
+        god_zapisi = date.today().year
     cur = conn.execute(
         "INSERT INTO kniga_lvlr(nomer, god, delyanka_id, uchastok_id, grafy_json, taxation_version_id) "
         "VALUES (?, ?, ?, ?, ?, ?)",
-        (nomer, god or date.today().year, delyanka_id, uchastok_id,
+        (nomer, god_zapisi, delyanka_id, uchastok_id,
          json.dumps({str(k): v for k, v in g.items() if v}, ensure_ascii=False), version_id))
     conn.commit()
     return zapis(conn, cur.lastrowid)
@@ -850,45 +914,52 @@ def chto_vpisat(conn, vse_rubki: bool = False) -> dict:
     v_knige_d = {z["delyanka_id"] for z in vse if z["delyanka_id"]}
     v_knige_u = {z["uchastok_id"] for z in vse if z["uchastok_id"]}
 
-    # 1) Делянки — как только выписан лесорубочный билет (и свои, и сторонние);
-    #    акт освидетельствования потом сам попадёт в «дописать» (гр. 10).
+    # 1) ???????: ?????? ?????????? ???????? ????? (?? ?????????) ? ?? ? ?????.
+    #    ??? ??????????????????? ????? ????? ?? ????????? (??. ????????? 10).
     novye = []
     chuzhie = []
+    skryto_po_godu = []
     sv = svoe(conn, n)
     s_goda = n["kultury_s_goda"]
     for did, bilet, data_b, status in conn.execute(
             "SELECT id, nomer_lesorubochnogo_bileta, data_lesorubochnogo_bileta, status FROM delyanka "
             "WHERE TRIM(COALESCE(nomer_lesorubochnogo_bileta, '')) != ''").fetchall():
-        if did in v_knige_d or status == "удалена":
-            continue
-        god_b = _god(data_b)
-        if god_b and god_b < s_goda:
+        if did in v_knige_d or (status or '').strip().lower() == '???????':
             continue
         d = _delyanka(conn, did)
         if d is None:
             continue
+        akt = _akt(conn, did) or {}
+        st = _storonnyaya(d)
+        god_b = god_dokumenta_delyanki(d, akt, st)
         flag = d.get("kniga_lvlr_mesto") or ""
         if flag == "chuzhaya" or (flag != "svoya" and chuzhoe(sv, [(it.get("lesxoz"), it.get("lesnichestvo"))
                                                                     for it in d["items"]])):
             it0 = d["items"][0] if d["items"] else {}
             chuzhie.append({"tip": "delyanka", "id": did, "mesto": _mesto_delyanki(d), "vruchnuyu": flag == "chuzhaya",
-                            "gde": ", ".join(x for x in (it0.get("lesnichestvo"), it0.get("lesxoz")) if x)})
+                            "gde": ", ".join(x for x in (it0.get("lesnichestvo"), it0.get("lesxoz")) if x),
+                            "god": god_b})
+            continue
+        if god_b and god_b < s_goda:
+            skryto_po_godu.append({"tip": "delyanka", "id": did, "mesto": _mesto_delyanki(d),
+                                   "bilet": f"?{bilet} ?? {data_b}" if data_b else f"?{bilet}",
+                                   "god": god_b, "god_istochnik": "?????/???/???????"})
             continue
         kody = vid_rubki_kody(d)
         v_knigu = bool(set(kody) & V_KNIGU_KODY)
         neizvesten = not kody
         if not (v_knigu or neizvesten or vse_rubki):
             continue
-        akt = _akt(conn, did) or {}
         g = avto_iz_delyanki(conn, did)
         novye.append({"tip": "delyanka", "delyanka_id": did, "mesto": g.get(2) or d.get("nazvanie"),
-                      "akt_data": akt.get("act_date") or "", "bilet": f"№{bilet} от {data_b}" if data_b else f"№{bilet}",
-                      "sploshnaya": v_knigu, "vid_neizvesten": neizvesten,
+                      "akt_data": akt.get("act_date") or "",
+                      "bilet": f"?{bilet} ?? {data_b}" if data_b else f"?{bilet}",
+                      "god": god_b, "sploshnaya": v_knigu, "vid_neizvesten": neizvesten,
                       "storonnyaya": bool(d.get("zagotovka_storonnyaya")),
                       "vid_rubki": ", ".join(kody), "grafy": g})
-    # 2) Списанные лесные культуры (созданные культуры отдельной строкой не вносятся).
+    # 2) ????????? ??????? ?? (???????? ???????? ??????????? ????????).
     spisany = {z["uchastok_id"] for z in vse if z.get("vid") == VID_SPISANIE}
-    for (uid,) in conn.execute("SELECT DISTINCT uchastok_id FROM lesokultury_meropriyatiya WHERE tip = 'Списание'").fetchall():
+    for (uid,) in conn.execute("SELECT DISTINCT uchastok_id FROM lesokultury_meropriyatiya WHERE tip = '????????'").fetchall():
         if uid in spisany:
             continue
         u = _uchastok(conn, uid)
@@ -900,10 +971,200 @@ def chto_vpisat(conn, vse_rubki: bool = False) -> dict:
         m = spisanie_uchastka(u) or {}
         god_s = _god((m.get("dannye") or {}).get("akt_data")) or _god(m.get("data"))
         if god_s and god_s < s_goda:
+            skryto_po_godu.append({"tip": "spisanie", "id": uid, "mesto": _mesto_uchastka(u),
+                                   "bilet": f"??? ?? {_kd(m.get('data'))}" if m.get('data') else "????????",
+                                   "god": god_s})
             continue
         g = avto_iz_spisaniya(conn, uid)
         novye.append({"tip": "spisanie", "uchastok_id": uid, "delyanka_id": u.get("delyanka_id"), "mesto": g.get(2),
-                      "akt_data": _kd(m.get("data")), "sploshnaya": False, "vid_rubki": "", "grafy": g})
+                      "akt_data": _kd(m.get("data")), "god": god_s, "sploshnaya": False, "vid_rubki": "", "grafy": g})
+
+    # 3) ? ??????? ?????: ????????? ????? ??????, ??? ???????? (????? -> ????).
+    dopisat, rashozhdeniya, na_bumagu = [], [], []
+    for z in vse:
+        a = avto(conn, z)
+        ver_id = z.get("taksaciya_versiya_id")
+        ver_name = z.get("taksaciya_versiya")
+        for k, v in a.items():
+            tek = z["grafy"].get(k) or ""
+            if not tek:
+                dopisat.append({"id": z["id"], "nomer": z["nomer"], "razvorot": z["razvorot"], "stroka": z["stroka"],
+                                "grafa": k, "nazvanie": NAZVANIYA[k], "znachenie": v,
+                                "taksaciya_versiya_id": ver_id, "taksaciya_versiya": ver_name})
+            elif tek != v and k not in (2,):
+                rashozhdeniya.append({"id": z["id"], "nomer": z["nomer"], "grafa": k, "nazvanie": NAZVANIYA[k],
+                                      "v_knige": tek, "seychas": v,
+                                      "taksaciya_versiya_id": ver_id, "taksaciya_versiya": ver_name})
+        raz = ne_na_bumage(z)
+        if raz:
+            na_bumagu.append({"id": z["id"], "nomer": z["nomer"], "razvorot": z["razvorot"], "stroka": z["stroka"],
+                              "mesto": z["grafy"].get(2) or "", "grafy": [
+                                  {"grafa": k, "nazvanie": NAZVANIYA[k], "znachenie": z["grafy"].get(k) or "",
+                                   "bylo": z["na_bumage"].get(k) or ""} for k in raz], "vsya": len(raz) >= 10})
+    novye.sort(key=lambda x: (-int(x["sploshnaya"]), x["mesto"]))
+    return {"novye": novye, "dopisat": dopisat, "rashozhdeniya": rashozhdeniya, "na_bumagu": na_bumagu,
+            "chuzhie": chuzhie, "skryto_po_godu": skryto_po_godu,
+            "s_goda": s_goda, "svoe": sv, "sleduyushchiy_nomer": sleduyushchiy_nomer(conn)}
+
+
+def _sovpadaet(a, b) -> bool:
+    a, b = _norm_mesto(a), _norm_mesto(b)
+    if not a or not b:
+        return True  # не указано — не считаем чужим
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False  # «Лесопункт №1» ≠ «Лесопункт №2»
+    return a[:6] == b[:6] or a in b or b in a
+
+
+def lesnichestva(conn) -> List[dict]:
+    """Какие лесничества / лесхозы встречаются в делянках (для выбора в настройках)."""
+    out = []
+    for lx, ln, k in conn.execute(
+            "SELECT COALESCE(lesxoz, ''), COALESCE(lesnichestvo, ''), COUNT(DISTINCT delyanka_id) FROM delyanka_item "
+            "GROUP BY 1, 2 ORDER BY 3 DESC").fetchall():
+        if lx or ln:
+            out.append({"leshoz": lx, "lesnichestvo": ln, "delyanok": k})
+    return out
+
+
+# Лесничества Влада (Настройки сайта → «Лесничество по умолчанию»).
+SPISOK_LESNICHESTV = [
+    "Болбасовское лесничество", "Дубровенское лесничество", "Кленовское лесничество",
+    "Клюковское лесничество", "Копысское лесничество", "Лесопункт №1", "Лесопункт №2",
+    "Ореховское лесничество", "Оршанское лесничество", "Осинторфское лесничество",
+]
+
+
+def nazvanie_lesnichestva(znach) -> str:
+    """Номер («5») или любое написание → название из списка; иначе как есть."""
+    t = str(znach or "").strip()
+    if not t:
+        return ""
+    if t.isdigit():
+        try:
+            from app import map_features
+            t = map_features.canonical_lesnichestvo(t) or t
+        except Exception:  # noqa: BLE001
+            pass
+    for x in SPISOK_LESNICHESTV:
+        if _norm_mesto(x) and _norm_mesto(x) == _norm_mesto(t):
+            return x
+    return t
+
+
+def svoe(conn, n: Optional[dict] = None) -> dict:
+    """Своё лесничество — главное (Влад 09.11: решаем по лесничеству, не по
+    лесхозу). Из настроек книги, иначе из Настроек (вход), иначе самое
+    частое в делянках. Лесхоз сверяется, только если задан в настройках книги."""
+    n = n or nastroyki(conn)
+    ln = (n.get("nazvanie_lesnichestva") or "").strip()
+    if not ln:
+        try:
+            r = conn.execute("SELECT lesnichestvo FROM app_login WHERE id = 1").fetchone()
+            ln = nazvanie_lesnichestva((r[0] if r else "") or "")
+        except Exception:  # noqa: BLE001
+            ln = ""
+    if not ln:
+        po_ln: Dict[str, int] = {}
+        for x in lesnichestva(conn):
+            if x["lesnichestvo"]:
+                po_ln[x["lesnichestvo"]] = po_ln.get(x["lesnichestvo"], 0) + x["delyanok"]
+        ln = max(po_ln, key=po_ln.get) if po_ln else ""
+    return {"lesnichestvo": ln, "leshoz": (n.get("nazvanie_leshoza") or "").strip()}
+
+
+def chuzhoe(sv: dict, mesta) -> bool:
+    """mesta — [(лесхоз, лесничество), …] частей делянки / участка. Чужое —
+    если ни одна часть не в своём лесничестве. Лесничество не указано — своё.
+    Лесхоз проверяется, только если свой лесхоз задан в настройках."""
+    if not sv.get("lesnichestvo") and not sv.get("leshoz"):
+        return False
+    for lx, ln in mesta:
+        ln_ok = not str(ln or "").strip() or not sv.get("lesnichestvo") or _sovpadaet(ln, sv["lesnichestvo"])
+        lx_ok = not sv.get("leshoz") or not str(lx or "").strip() or _sovpadaet(lx, sv["leshoz"])
+        if ln_ok and lx_ok:
+            return False
+    return bool(mesta)
+
+
+def ne_na_bumage(z: dict) -> List[int]:
+    """Графы, где значение в программе отличается от вписанного на бумагу."""
+    return [k for k in GRAFY if (z["grafy"].get(k) or "") != (z["na_bumage"].get(k) or "")]
+
+
+# --------------------------------------------------------------------------- #
+#   «Что вписать»
+# --------------------------------------------------------------------------- #
+def chto_vpisat(conn, vse_rubki: bool = False) -> dict:
+    ensure(conn)
+    n = nastroyki(conn)
+    vse = zapisi(conn)
+    v_knige_d = {z["delyanka_id"] for z in vse if z["delyanka_id"]}
+    v_knige_u = {z["uchastok_id"] for z in vse if z["uchastok_id"]}
+
+    # 1) ???????: ?????? ?????????? ???????? ????? (?? ?????????) ? ?? ? ?????.
+    #    ??? ??????????????????? ????? ????? ?? ????????? (??. ????????? 10).
+    novye = []
+    chuzhie = []
+    skryto_po_godu = []
+    sv = svoe(conn, n)
+    s_goda = n["kultury_s_goda"]
+    for did, bilet, data_b, status in conn.execute(
+            "SELECT id, nomer_lesorubochnogo_bileta, data_lesorubochnogo_bileta, status FROM delyanka "
+            "WHERE TRIM(COALESCE(nomer_lesorubochnogo_bileta, '')) != ''").fetchall():
+        if did in v_knige_d or (status or '').strip().lower() == '???????':
+            continue
+        god_b = _god(data_b)
+        d = _delyanka(conn, did)
+        if d is None:
+            continue
+        flag = d.get("kniga_lvlr_mesto") or ""
+        if flag == "chuzhaya" or (flag != "svoya" and chuzhoe(sv, [(it.get("lesxoz"), it.get("lesnichestvo"))
+                                                                    for it in d["items"]])):
+            it0 = d["items"][0] if d["items"] else {}
+            chuzhie.append({"tip": "delyanka", "id": did, "mesto": _mesto_delyanki(d), "vruchnuyu": flag == "chuzhaya",
+                            "gde": ", ".join(x for x in (it0.get("lesnichestvo"), it0.get("lesxoz")) if x),
+                            "god": god_b})
+            continue
+        if god_b and god_b < s_goda:
+            skryto_po_godu.append({"tip": "delyanka", "id": did, "mesto": _mesto_delyanki(d),
+                                   "bilet": f"?{bilet} ?? {data_b}" if data_b else f"?{bilet}",
+                                   "god": god_b})
+            continue
+        kody = vid_rubki_kody(d)
+        v_knigu = bool(set(kody) & V_KNIGU_KODY)
+        neizvesten = not kody
+        if not (v_knigu or neizvesten or vse_rubki):
+            continue
+        akt = _akt(conn, did) or {}
+        g = avto_iz_delyanki(conn, did)
+        novye.append({"tip": "delyanka", "delyanka_id": did, "mesto": g.get(2) or d.get("nazvanie"),
+                      "akt_data": akt.get("act_date") or "",
+                      "bilet": f"?{bilet} ?? {data_b}" if data_b else f"?{bilet}",
+                      "god": god_b, "sploshnaya": v_knigu, "vid_neizvesten": neizvesten,
+                      "storonnyaya": bool(d.get("zagotovka_storonnyaya")),
+                      "vid_rubki": ", ".join(kody), "grafy": g})
+    # 2) ????????? ??????? ?? (???????? ???????? ??????????? ????????).
+    spisany = {z["uchastok_id"] for z in vse if z.get("vid") == VID_SPISANIE}
+    for (uid,) in conn.execute("SELECT DISTINCT uchastok_id FROM lesokultury_meropriyatiya WHERE tip = '????????'").fetchall():
+        if uid in spisany:
+            continue
+        u = _uchastok(conn, uid)
+        if u is None:
+            continue
+        if chuzhoe(sv, [("", u.get("lesnichestvo"))]):
+            chuzhie.append({"tip": "spisanie", "id": uid, "mesto": _mesto_uchastka(u), "gde": u.get("lesnichestvo") or ""})
+            continue
+        m = spisanie_uchastka(u) or {}
+        god_s = _god((m.get("dannye") or {}).get("akt_data")) or _god(m.get("data"))
+        if god_s and god_s < s_goda:
+            skryto_po_godu.append({"tip": "spisanie", "id": uid, "mesto": _mesto_uchastka(u),
+                                   "bilet": f"??? ?? {_kd(m.get('data'))}" if m.get('data') else "????????",
+                                   "god": god_s})
+            continue
+        g = avto_iz_spisaniya(conn, uid)
+        novye.append({"tip": "spisanie", "uchastok_id": uid, "delyanka_id": u.get("delyanka_id"), "mesto": g.get(2),
+                      "akt_data": _kd(m.get("data")), "god": god_s, "sploshnaya": False, "vid_rubki": "", "grafy": g})
 
     # 3) В строках книги: программа знает больше, чем записано (пусто → есть).
     dopisat, rashozhdeniya, na_bumagu = [], [], []

@@ -340,11 +340,16 @@ function ImportMdoModal({ open, onClose, onImported }) {
   // { question, candidates, resolve } — resolve передаётся в pollTask через
   // onNeedsVydelChoice ниже и разрешает промис ответом пользователя.
   const [vydelChoice, setVydelChoice] = useState(null);
+  const [conflicts, setConflicts] = useState([]);
+  const [conflictSel, setConflictSel] = useState({});
+  const [applyingConflict, setApplyingConflict] = useState(null);
 
   const reset = () => {
     setFiles([]);
     setMergeIntoOne(false);
     setVydelChoice(null);
+    setConflicts([]);
+    setConflictSel({});
   };
 
   const handleClose = () => {
@@ -372,7 +377,7 @@ function ImportMdoModal({ open, onClose, onImported }) {
       const { task_id } = await api.upload("/delyanki/import-mdo", formData, {
         merge_into_one: mergeIntoOne,
       });
-      const result = await pollTask(task_id, {
+            const result = await pollTask(task_id, {
         timeoutMs: 10 * 60 * 1000,
         onNeedsVydelChoice: handleNeedsVydelChoice,
       });
@@ -380,28 +385,69 @@ function ImportMdoModal({ open, onClose, onImported }) {
       const notFound = result?.not_found_in_taxation?.length ?? 0;
       const errors = result?.errors ?? [];
       const uzheEst = result?.uzhe_est ?? [];
+      const conflicts = (result?.conflicts || []).filter((c) => c && (c.has_changes || c.has_hvorost || (c.diffs || []).length));
       toast.show({
         tone: errors.length || uzheEst.length ? "warning" : "success",
-        title: created ? `Создано делянок: ${created}` : uzheEst.length ? "Новых делянок нет" : "Импорт завершён",
+        title: created ? `Создано делянок: ${created}` : uzheEst.length ? "Такая делянка уже есть" : "Импорт завершён",
         description:
           [
             uzheEst.length
-              ? `Уже есть, второй раз не заведены: ${uzheEst.map((d) => d.nazvanie || `№${d.id}`).join("; ")}`
+              ? `Уже были: ${uzheEst.map((d) => d.nazvanie || `№${d.id}`).join("; ")}${conflicts.length ? ". Есть отличия — можно обновить данные/хворост ниже." : " (новый раз не создано)"}`
               : null,
             notFound ? `Не найдено в таксации: ${notFound}` : null,
-            errors.length ? `Ошибок при импорте: ${errors.length}` : null,
+            errors.length ? `Ошибки по файлам: ${errors.length}` : null,
           ]
             .filter(Boolean)
-            .join(" · ") || undefined,
+            .join(" • ") || undefined,
       });
       if (errors.length) console.warn("МДО импорт — ошибки:", errors);
-      reset();
-      onClose();
+      if (conflicts.length) {
+        setConflicts(conflicts);
+        // keep modal open to resolve conflicts
+      } else {
+        reset();
+        onClose();
+      }
       onImported();
     } catch (e) {
       toast.show({ tone: "danger", title: "Импорт МДО не удался", description: e.message });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const applyConflict = async (idx) => {
+    const c = conflicts[idx];
+    if (!c) return;
+    const sel = conflictSel[idx] || {};
+    const applyFields = Object.keys(sel).filter((k) => k !== "hvorost" && sel[k]);
+    const addHvorost = (c.diffs || [])
+      .flatMap((d) => (d.hvorost_changes || []).map((h) => h.poroda))
+      .filter((por, i, arr) => arr.indexOf(por) === i)
+      .filter((por) => (sel.hvorost || []).includes(por));
+    setApplyingConflict(idx);
+    try {
+      await api.post("/delyanki/import-mdo/apply-update", {
+        existing_delyanka_id: c.existing_delyanka_id,
+        existing_item_id: (c.diffs || []).find((d) => d.existing_item_id)?.existing_item_id || null,
+        incoming_fields: (c.diffs || []).find((d) => d.incoming_fields)?.incoming_fields || {},
+        apply_fields: applyFields,
+        add_hvorost_porody: addHvorost,
+        set_hvorost_source_mdo: true,
+      });
+      toast.show({ tone: "success", title: "Делянка обновлена", description: addHvorost.length ? `Породы хвороста в учёте: ${addHvorost.join(", ")}` : undefined });
+      const next = [...conflicts];
+      next.splice(idx, 1);
+      setConflicts(next);
+      const nextSel = { ...conflictSel };
+      delete nextSel[idx];
+      setConflictSel(nextSel);
+      onImported();
+      if (next.length === 0) { reset(); onClose(); }
+    } catch (e) {
+      toast.show({ tone: "danger", title: "Не удалось применить обновление", description: e.message });
+    } finally {
+      setApplyingConflict(null);
     }
   };
 
@@ -447,6 +493,63 @@ function ImportMdoModal({ open, onClose, onImported }) {
           </label>
           <p className="text-faint text-xs">По умолчанию каждый файл МДО становится отдельной делянкой.</p>
         </div>
+      {conflicts.length > 0 && (
+        <div className="mt-3 border-t border-border pt-3 flex flex-col gap-3">
+          <div className="text-sm font-bold text-ink">Отличия в уже существующих делянках</div>
+          <div className="text-xs text-muted">Новый МДО не создал дубли. Отметьте, что обновить в старой делянке (в т.ч. хворост в расход/ЕГАИС).</div>
+          {conflicts.map((c, idx) => {
+            const sel = conflictSel[idx] || {};
+            const fields = [];
+            const hv = [];
+            (c.diffs || []).forEach((d) => {
+              (d.changes || []).forEach((ch) => {
+                if (!fields.some((f) => f.key === ch.field)) fields.push({ key: ch.field, name: `${d.label}: ${ch.name}`, old: ch.old, next: ch.new });
+              });
+              (d.hvorost_changes || []).forEach((h) => {
+                if (!hv.some((x) => x.poroda === h.poroda)) hv.push(h);
+              });
+            });
+            return (
+              <div key={idx} className="rounded-md border border-border p-2 flex flex-col gap-2">
+                <div className="text-xs font-semibold">{c.existing_nazvanie || `Делянка №${c.existing_delyanka_id}`}</div>
+                {fields.map((f) => (
+                  <label key={f.key} className="flex items-start gap-2 text-xs">
+                    <input type="checkbox" checked={!!sel[f.key]} onChange={(e) => setConflictSel({ ...conflictSel, [idx]: { ...sel, [f.key]: e.target.checked } })} />
+                    <span><b>{f.name}</b>: {String(f.old ?? "-")} → {String(f.next ?? "-")}</span>
+                  </label>
+                ))}
+                {hv.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <div className="text-xs font-semibold">Хворост из графы «неликвид» — добавить в расход/ЕГАИС:</div>
+                    {hv.map((h) => (
+                      <label key={h.poroda} className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={(sel.hvorost || []).includes(h.poroda)}
+                          onChange={(e) => {
+                            const cur = new Set(sel.hvorost || []);
+                            if (e.target.checked) cur.add(h.poroda); else cur.delete(h.poroda);
+                            setConflictSel({ ...conflictSel, [idx]: { ...sel, hvorost: [...cur] } });
+                          }}
+                        />
+                        <span>{h.poroda}: {Number(h.new_nelikvid || 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} м³ {h.old_nelikvid ? `(было ${Number(h.old_nelikvid).toLocaleString("ru-RU", { maximumFractionDigits: 2 })})` : ""}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button variant="secondary" size="sm" disabled={applyingConflict === idx} onClick={() => applyConflict(idx)}>Применить выбранное</Button>
+                  <Button variant="ghost" size="sm" disabled={applyingConflict === idx} onClick={() => {
+                    const next = conflicts.filter((_, i) => i !== idx);
+                    setConflicts(next);
+                    if (next.length === 0) { reset(); onClose(); }
+                  }}>Пропустить</Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       </Modal>
       <VydelChoiceModal
         open={!!vydelChoice}
@@ -464,6 +567,62 @@ function ImportMdoModal({ open, onClose, onImported }) {
  * лесорубочного билета обязательны — без них backend откажет (400) — и они
  * же потом сами подставляются в Акт освидетельствования (генератор читает
  * их прямо с делянки, отдельно вводить в Inspection не нужно). */
+
+function HozSekciyaBlock({ delyanka, onSaved }) {
+  const toast = useToast();
+  const [value, setValue] = useState(delyanka?.hoz_sekciya || "");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setValue(delyanka?.hoz_sekciya || "");
+  }, [delyanka?.id, delyanka?.hoz_sekciya]);
+
+  const save = async (next) => {
+    setBusy(true);
+    try {
+      await api.patch(`/delyanki/${delyanka.id}`, { hoz_sekciya: next || null });
+      setValue(next || "");
+      toast.show({ tone: "success", title: next ? `???. ??????: ${next}` : "???. ?????? ?????" });
+      onSaved?.();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "?? ??????? ????????? ???. ??????", description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pill = (active) => ({
+    padding: "6px 10px",
+    borderRadius: 999,
+    border: `1px solid ${active ? "var(--color-pine)" : "var(--color-border)"}`,
+    background: active ? "var(--color-mint-soft)" : "#fff",
+    color: "var(--color-ink)",
+    fontSize: 12,
+    cursor: busy ? "wait" : "pointer",
+    opacity: busy ? 0.7 : 1,
+  });
+
+  return (
+    <div className="rounded-xl border border-line p-4" style={{ background: "linear-gradient(180deg, #fbfdfb 0%, #f6faf7 100%)" }}>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-muted)" }}>???. ??????</div>
+          <div className="mt-1 text-sm" style={{ color: "var(--color-ink)" }}>
+            ??????? ??? ?????: <b>??????</b> ??? <b>?????????</b>. ?????????? ????????????.
+          </div>
+        </div>
+        <div className="text-xs" style={{ color: "var(--color-muted)" }}>
+          ???????: <b style={{ color: "var(--color-ink)" }}>{value || "?? ???????"}</b>
+        </div>
+      </div>
+      <div className="mt-3 flex items-center gap-2 flex-wrap">
+        <button type="button" disabled={busy} style={pill(value === "??????")} onClick={() => save("??????")}>??????</button>
+        <button type="button" disabled={busy} style={pill(value === "?????????")} onClick={() => save("?????????")}>?????????</button>
+        {value && <button type="button" disabled={busy} style={pill(false)} onClick={() => save("")}>????? ???????</button>}
+      </div>
+    </div>
+  );
+}
 function ActivateDelyankaModal({ open, onClose, onActivated, delyankaId, initialNomer, initialData,
   initialSrokZagotovki, initialSrokVyvozki, uzheAktivna }) {
   const toast = useToast();
@@ -1001,6 +1160,10 @@ function PlotDetail({ delyankaId, onListChanged }) {
         {/* Сторонняя заготовка — та же галочка, что в Инспекции. */}
         {delyanka.status !== "черновик" && (can("inspection.edit") || delyanka.storonnyaya) && (
           <StoronnyayaBlock row={{ id: delyanka.id }} onChanged={() => { load(); onListChanged(); }} />
+        )}
+
+        {can("delyanka.edit") && (
+          <HozSekciyaBlock delyanka={delyanka} onSaved={() => { load(); onListChanged(); }} />
         )}
         {delyanka.status !== "черновик" && can("inspection.edit") && <HvorostBlock delyankaId={delyanka.id} />}
         {/* На картах: скрыть с QGIS и телефона, пометка «лесные культуры». */}
@@ -1566,6 +1729,7 @@ export default function Plots() {
                     <div className="font-mono text-[10.5px] text-muted-2 mt-0.5 truncate">
                       {d.n_items} {pluralizeVydel(d.n_items)}
                       {d.kategorii ? ` · ${d.kategorii}` : ""}
+                      {d.hoz_sekciya ? ` ? ${d.hoz_sekciya}` : ""}
                     </div>
                     {d.storonnyaya && (
                       <div className="font-mono text-[10.5px] text-oak font-semibold mt-0.5 truncate">
