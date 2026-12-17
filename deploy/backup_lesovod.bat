@@ -60,34 +60,17 @@ mkdir "%SECRETS_BACKUP_DIR%" 2>nul
 
 echo [backup] %STAMP% — начало
 
-REM 1. База данных — через sqlite3 backup API (python), а не простое
-REM    копирование файла: в WAL-режиме (см. app/database.py) рядом с
-REM    lesovod.db есть lesovod.db-wal/-shm с ещё не влитыми в основной
-REM    файл изменениями — обычный copy их не подхватит и может дать
-REM    бэкап без части последних записей. sqlite3 .backup делает
-REM    консистентный снимок прямо во время работы backend'а, без
-REM    остановки службы.
-if exist "%VENV_PYTHON%" (
-    "%VENV_PYTHON%" -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" "%LESOVOD_DB_PATH%" "%DEST%\lesovod.db"
-    if errorlevel 1 (
-        echo [backup] ОШИБКА при бэкапе базы, см. вывод выше.
-    ) else (
-        echo [backup] База скопирована: %DEST%\lesovod.db
-    )
-) else (
-    echo [backup] venv python не найден ^(%VENV_PYTHON%^), fallback — простое копирование файла.
-    echo [backup] ВНИМАНИЕ: при активной WAL-записи такой бэкап может быть неполным.
-    copy /y "%LESOVOD_DB_PATH%" "%DEST%\lesovod.db" >nul
+REM 1-2. Атомарная копия SQLite и хранилища с проверкой.
+if not exist "%VENV_PYTHON%" (
+    echo [backup] ОШИБКА: venv python не найден, резервирование отменено.
+    exit /b 1
 )
-
-REM 2. Документы (сгенерированные акты/листки/техкарты, загруженные
-REM    абрисы) — просто копия дерева файлов.
-if exist "%LESOVOD_STORAGE_DIR%" (
-    xcopy "%LESOVOD_STORAGE_DIR%" "%DEST%\storage\" /e /i /q /y >nul
-    echo [backup] storage скопирован: %DEST%\storage
-) else (
-    echo [backup] LESOVOD_STORAGE_DIR не найден, пропущено: %LESOVOD_STORAGE_DIR%
+"%VENV_PYTHON%" "%SCRIPT_DIR%backup_verify.py" --db "%LESOVOD_DB_PATH%" --storage "%LESOVOD_STORAGE_DIR%" --destination "%DEST%" --manifest "manifest.json"
+if errorlevel 1 (
+    echo [backup] ОШИБКА: проверенная копия не создана. Старые копии не удаляются.
+    exit /b 1
 )
+echo [backup] SQLite и storage проверены: %DEST%
 
 REM 3. secrets.json — ОТДЕЛЬНО, в защищённую папку, не в общий BACKUP_DIR
 REM    (см. комментарий у SECRETS_BACKUP_DIR выше). Если решите, что
