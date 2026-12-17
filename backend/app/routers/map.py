@@ -9,6 +9,7 @@ AUDIT.md/requirements.txt) и файлы map_kvartala.geojson/map_vydela.geojson
 import json
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 import hmac
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
@@ -160,6 +161,31 @@ async def import_map_layer(
     )
 
 
+@router.post("/import-layer/replace")
+async def replace_import_layer(
+    file: UploadFile = File(...), layer_name: Optional[str] = None,
+    lesnichestvo_num: Optional[str] = None, operation_id: Optional[str] = None,
+    conn=Depends(get_conn), user=Depends(require_permission("map.import")),
+):
+    """Безопасная атомарная замена слоя. Старый слой удаляется только внутри
+    успешной транзакции после проверки нового набора. Повтор operation_id
+    безопасен после потери ответа сервера."""
+    suffix = Path(file.filename or "").suffix.lower() or ".geojson"
+    if suffix not in (".geojson", ".json", ".zip", ".shp"):
+        raise HTTPException(400, "Поддерживаются файлы .geojson/.json или .zip")
+    content = await file.read()
+    try:
+        features = map_import.parse_uploaded_file(content, suffix)
+        if not features:
+            raise ValueError("Пустой набор контуров запрещён для замены слоя")
+        return map_import.replace_import_batch(
+            conn, layer_name or "лесосеки_qgis",
+            _lesnichestvo_name(lesnichestvo_num), features, operation_id or str(uuid4()))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Замена слоя отменена, старый слой сохранён: {exc}")
+    
 @router.get("/import-layers")
 def get_import_layers(lesnichestvo_num: Optional[str] = None, vse: bool = False, conn=Depends(get_conn),
                       _user=Depends(map_reader)):
