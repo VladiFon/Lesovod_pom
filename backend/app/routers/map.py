@@ -185,7 +185,7 @@ async def replace_import_layer(
         raise HTTPException(400, str(exc))
     except Exception as exc:
         raise HTTPException(500, f"Замена слоя отменена, старый слой сохранён: {exc}")
-    
+
 @router.get("/import-layers")
 def get_import_layers(lesnichestvo_num: Optional[str] = None, vse: bool = False, conn=Depends(get_conn),
                       _user=Depends(map_reader)):
