@@ -316,3 +316,8 @@ def replace_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
         raise
     finally:
         conn.isolation_level = old
+
+
+def get_import_batch(conn, batch_id: str):
+    return conn.execute("SELECT batch_id, layer_name, lesnichestvo FROM imported_map_layer WHERE batch_id = ? LIMIT 1",
+                        (batch_id,)).fetchone()

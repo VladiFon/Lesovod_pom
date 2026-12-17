@@ -881,9 +881,12 @@ def delete_import_layer(
     conn=Depends(get_conn),
     user=Depends(require_permission("map.import")),
 ):
-    deleted = map_import.delete_import_batch(conn, batch_id)
-    if not deleted:
+    batch = map_import.get_import_batch(conn, batch_id)
+    if not batch:
         raise HTTPException(404, "Слой с таким batch_id не найден")
+    if batch[1] in ("лесосеки_qgis", "qgis_lesoseki"):
+        raise HTTPException(409, "Удаление слоя лесосек запрещено отдельно. Используйте безопасную замену через новый плагин QGIS.")
+    deleted = map_import.delete_import_batch(conn, batch_id)
     return {"deleted": deleted}
 
 
