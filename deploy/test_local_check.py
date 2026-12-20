@@ -9,6 +9,10 @@ import local_check as check
 
 
 class Local(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        b.configure_output()
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -26,6 +30,16 @@ class Local(unittest.TestCase):
             c.execute('CREATE TABLE raw_reports(id INTEGER PRIMARY KEY,photo_path TEXT)')
             c.execute('INSERT INTO raw_reports VALUES(1,?)',(str(self.photo),))
             c.commit()
+
+    def test_redirected_log(self):
+        import io
+        from contextlib import redirect_stdout
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw,encoding="cp1252") as log, redirect_stdout(log):
+            b.configure_output()
+            b.create(self.db,self.storage,self.root/"copy")
+            log.flush()
+            self.assertIn(b"COPY_OK",raw.getvalue())
 
     def test_legacy(self):
         outside = self.root/'legacy.jpg'

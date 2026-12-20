@@ -13,6 +13,12 @@ from pathlib import Path
 
 MANIFEST = "manifest.json"
 
+def configure_output():
+    # Перенаправленный журнал Windows может использовать западную кодировку.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
 
 class BackupError(ValueError):
     pass
@@ -175,6 +181,7 @@ def scheduled(env, root, protected):
 
 
 def main():
+    configure_output()
     parser = argparse.ArgumentParser()
     for name in ('db','storage','destination','env-file','backup-root','config-root','verify','restore','config'):
         parser.add_argument('--'+name, type=lambda s: Path(s).resolve())
