@@ -2,6 +2,8 @@
 
 Центральная часть системы «Лесовод»: сервер, база данных, веб-интерфейс и API.
 
+Перед работой прочитайте [правила](AGENTS.md), [архитектуру](ARCHITECTURE.md), [статус](PROJECT_STATUS.md) и [план](ROADMAP.md). Сверьте [контрольные точки](docs/RECOVERY.md) и [результаты лаборатории](docs/REPORT_02.md).
+
 ## Что входит в систему
 
 Проект состоит из трёх репозиториев:
@@ -27,20 +29,22 @@
 
 ## Быстрый запуск для разработки
 
+Запуск меняет схему SQLite и активирует фоновые задачи. Для проверки предварительно изолируйте пути базы и хранилища, исключите внешние интеграции и доступ извне.
+
 ### Backend
 
 ```bat
 cd backend
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
-venv\Scripts\uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+venv\Scripts\uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### Frontend
 
 ```bat
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -52,4 +56,4 @@ npm run dev
 
 ## Развёртывание
 
-См. `deploy/README.md`. Там описаны Caddy, NSSM, `.env`, бэкапы и раздача APK для обновлений мобильного приложения.
+См. [инструкцию Windows](deploy/README.md). Для Android 0.21.1 и Кубатурника 1.1.0 проверка обновлений использует GitHub Releases. См. [контракт](API_CONTRACT.md).
