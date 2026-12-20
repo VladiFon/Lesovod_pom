@@ -43,6 +43,7 @@ import json
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 
+from app.mobile_receipts import once
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -742,6 +743,7 @@ def get_spravochnik(vse: bool = False, conn=Depends(get_conn), user=Depends(requ
 
 
 @router.post("")
+@once
 def post_smena(body: SmenaIn, conn=Depends(get_conn), user=Depends(require_permission("bot.access"))):
     _worker(user)
     return sozdat(conn, user["sotrudnik_id"], user.get("fio") or "", body)

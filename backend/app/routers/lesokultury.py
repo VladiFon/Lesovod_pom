@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
+from app.mobile_receipts import once
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -670,6 +671,7 @@ def _record_field_card(conn, uchastok_id: int, user: dict, body: FieldCardBase, 
 
 
 @router.post("/{uchastok_id}/inventarizatsiya")
+@once
 def create_inventarizatsiya(
     uchastok_id: int,
     body: InventarizatsiyaIn,
@@ -683,6 +685,7 @@ def create_inventarizatsiya(
 
 
 @router.post("/{uchastok_id}/perevod")
+@once
 def create_perevod(
     uchastok_id: int,
     body: PerevodIn,
@@ -713,6 +716,7 @@ class UchastokPolyaIn(BaseModel):
 
 
 @router.patch("/{uchastok_id}/polya")
+@once
 def update_polya(
     uchastok_id: int,
     body: UchastokPolyaIn,

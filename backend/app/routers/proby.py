@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import List, Optional
 
+from app.mobile_receipts import once
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -115,6 +116,7 @@ def get_proba(proba_id: int, conn=Depends(get_conn), user=Depends(get_current_us
 
 
 @router.post("")
+@once
 def create_proba(body: ProbaIn, conn=Depends(get_conn), user=Depends(get_current_user)):
     _pishushchiy(user)
     try:
