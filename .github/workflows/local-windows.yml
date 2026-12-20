@@ -41,3 +41,7 @@ jobs:
           $env:PYTHONPATH = $null
           $p = Start-Process .\LesovodCheck.exe -ArgumentList "--self-test" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Self test failed" }
+          $dir = New-Item -ItemType Directory -Path "Проба без Python"
+          Copy-Item LesovodCheck.exe $dir.FullName
+          $p = Start-Process (Join-Path $dir.FullName "LesovodCheck.exe") -WorkingDirectory $dir.FullName -ArgumentList "--self-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Повторная проверка не прошла" }
