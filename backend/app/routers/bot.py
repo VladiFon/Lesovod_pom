@@ -120,6 +120,7 @@ import uuid
 from pathlib import Path
 from typing import List, Literal, Optional
 
+from app.mobile_receipts import once
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -329,6 +330,7 @@ def check_duplicate_report(
 
 
 @router.post("/reports")
+@once
 def create_report(
     payload: RawReportIn,
     conn=Depends(get_conn),
@@ -399,6 +401,7 @@ class BreakdownIn(BaseModel):
 
 
 @router.post("/breakdowns")
+@once
 def create_breakdown(
     payload: BreakdownIn,
     conn=Depends(get_conn),
@@ -791,6 +794,7 @@ class GeoNoteIn(BaseModel):
 
 
 @router.post("/geo-notes")
+@once
 def create_geo_note(
     payload: GeoNoteIn,
     conn=Depends(get_conn),
@@ -1048,7 +1052,9 @@ def list_tracks(conn=Depends(get_conn), user=Depends(require_permission("bot.acc
 
 # ------------------------------------------------------------ фото (мобильное приложение) ---
 @router.post("/photo")
+@once
 def upload_photo(
+    conn=Depends(get_conn),
     file: UploadFile = File(...),
     user=Depends(require_permission("bot.access")),
 ):
@@ -1136,6 +1142,7 @@ def list_work_plan(
 
 
 @router.post("/work-plan/{work_plan_id}/complete")
+@once
 def complete_work_plan(
     work_plan_id: int,
     conn=Depends(get_conn),
@@ -1167,6 +1174,7 @@ class AttendanceMarkIn(BaseModel):
 
 
 @router.post("/attendance")
+@once
 def create_attendance_mark(
     body: AttendanceMarkIn,
     conn=Depends(get_conn),
@@ -1219,6 +1227,7 @@ def list_note_recipients(
 
 
 @router.post("/notes")
+@once
 def create_worker_note(
     body: WorkerNoteIn,
     conn=Depends(get_conn),
@@ -1272,6 +1281,7 @@ class TrelevkaIn(BaseModel):
 
 
 @router.post("/trelevka")
+@once
 def create_trelevka(
     body: TrelevkaIn,
     conn=Depends(get_conn),

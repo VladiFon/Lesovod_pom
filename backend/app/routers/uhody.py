@@ -38,6 +38,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+from app.mobile_receipts import once
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -344,6 +345,7 @@ def _god_zamera(data_zamera: str) -> Optional[int]:
 
 
 @router.post("/proby")
+@once
 def create_proba(
     payload: ProbaSaveRequest,
     user=Depends(require_permission("uhody.submit")),
