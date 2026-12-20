@@ -120,3 +120,33 @@
 | Lesovod_pom | 61, 56, 55, 54, 53, 52, 51, 49, 48 | Не объединять цепочкой, сначала сравнить |
 | LesovodMobile | 48 | Сверить с очисткой сборочных результатов |
 | Qgisconnectlesovodmodul | 14 | Сравнить 0.14.0 с 0.19.0 |
+
+## Сверка этапа 11
+
+Предыдущие таблицы — исторический снимок. Ниже зафиксированы только новые или изменившиеся вершины относительно него до записи этого отчёта. [Открытые PR и их зависимости](PR_MATRIX_09.md). Рекомендации не разрешают удаление.
+
+| Репозиторий | Ветка | Коммит | Действие |
+|---|---|---|---|
+| Lesovod_pom | baseline/pre-stabilization-fcf66ba | fcf66ba0ed7f72a2a5ad140bb844da38aace9cfd | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/api10 | b3ce1311316b4571ed5dc912447d8b99a607f1cb | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/backup-check | 339aec84a8dcf1cf8ad421b3ca238db3ce240540 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/doc10 | b5d2d67f3f322da995b2ec704e1d967fcc714549 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/docs9 | 305b49cc679d0488fc193122da85aa78bb475722 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/integration-stage7 | 0bf60914a58fa9a6987f56a6eb2d639fb3674c1d | только испытания |
+| Lesovod_pom | codex/project-docs | cafe69000a22ca57aad1af5f6d5bebccf1a62744 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/safe-layers | 59872f388cd125d55f875f0c04d099f96765ecb7 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/srv9 | fd1ccabc29e36bf433b398fcc19f714a791de462 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/stage7-photo | 7ad1aae67cd8bd0a2c72cfa599b38166f3be5bc3 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/stage8-local | 184f347b4e9368d3f80dc0ab2aadb4ea715b2b81 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/stage8-report | 2f9513c11d64327c93c21f6314b7550918c47819 | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/stage8-tests | 74d54bec42f393b92e98af8b407c8a43540fb59d | только испытания |
+| Lesovod_pom | codex/temporary-check11 | ebf269338a6de1f6d8a48e1ef7289ad04cf668af | только испытания |
+| Lesovod_pom | codex/win10 | c2e20ca7487a121dd64412fdaa3a01c2ff1959fa | сверить с реестром PR, сохранить |
+| Lesovod_pom | codex/win9 | efc6a9dabf2d7c90a1c1eed7fb168e4ddca0de71 | сверить с реестром PR, сохранить |
+| LesovodMobile | codex/android9 | 7723494e206be5dd77e3ba3884b52b9cfc50ed38 | сверить с реестром PR, сохранить |
+| LesovodMobile | codex/mob10 | d176ebe4cd2cf1a0f1af5ef927d0ce4d165201e5 | сверить с реестром PR, сохранить |
+| LesovodMobile | codex/project-docs | 1334ab32ae47419caeaeb22915c8bdd815afd7c3 | сверить с реестром PR, сохранить |
+| LesovodMobile | codex/stage8-guide | 008d84e97f8fdce43d7bf79a0f278982bb50f98e | сверить с реестром PR, сохранить |
+| Qgisconnectlesovodmodul | baseline/pre-stabilization-7076c16 | 7076c16982c016c26f41b863cabdbc7d457d5596 | сверить с реестром PR, сохранить |
+| Qgisconnectlesovodmodul | codex/project-docs | f4dfcd3b2a36a3b660d3980c626a44143390e7d9 | сверить с реестром PR, сохранить |
+| Qgisconnectlesovodmodul | codex/safe-layers | 24e4ae7b0610ef075bc106b633cbab839aa95491 | сверить с реестром PR, сохранить |
