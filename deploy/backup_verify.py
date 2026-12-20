@@ -60,6 +60,21 @@ def check_db(path, original, files, relocate=None):
             require('..' not in rel.parts and rel.as_posix() in files, "Отсутствует документ")
             if relocate:
                 c.execute("UPDATE documents SET file_path=? WHERE id=?", (str(relocate / rel), key))
+        # Фотографии в отчётах и заметках также хранят абсолютные пути.
+        # В старых версиях схемы некоторых таблиц и колонок ещё нет.
+        for table in ('raw_reports', 'completed_works', 'geo_notes', 'breakdown_reports'):
+            cols = {r[1] for r in c.execute(f'PRAGMA table_info({table})')}
+            if 'photo_path' not in cols:
+                continue
+            photos = c.execute(f"SELECT id, photo_path FROM {table} WHERE photo_path IS NOT NULL AND photo_path <> ''").fetchall()
+            for key, filename in photos:
+                photo = Path(filename)
+                require(photo.is_absolute() and photo.is_relative_to(original),
+                        "Фото вне storage. Требуется отдельное резервирование")
+                rel = photo.relative_to(original)
+                require('..' not in rel.parts and rel.as_posix() in files, "Отсутствует фото")
+                if relocate:
+                    c.execute(f'UPDATE {table} SET photo_path=? WHERE id=?', (str(relocate / rel), key))
         c.commit()
         return len(rows)
 
