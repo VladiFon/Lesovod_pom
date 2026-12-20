@@ -171,6 +171,13 @@ def create_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
     """Сохраняет весь список фич одной загрузки под общим batch_id — по
     нему слой потом можно убрать с карты целиком одним действием (см.
     delete_import_batch). Возвращает {"batch_id":…, "created": N}."""
+    result = insert_batch(conn, layer_name, lesnichestvo, features)
+    conn.commit()
+    return result
+
+
+def insert_batch(conn, layer_name, lesnichestvo, features):
+    """Вставка без фиксации. Транзакцией управляет вызывающий код."""
     batch_id = uuid4().hex
     created = 0
     for feat in features:
@@ -194,7 +201,6 @@ def create_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
             ),
         )
         created += 1
-    conn.commit()
     return {"batch_id": batch_id, "created": created}
 
 
@@ -259,3 +265,8 @@ def delete_import_batch(conn, batch_id: str) -> int:
     cur = conn.execute("DELETE FROM imported_map_layer WHERE batch_id = ?", (batch_id,))
     conn.commit()
     return cur.rowcount
+
+
+def get_import_batch(conn, batch_id: str):
+    return conn.execute("SELECT batch_id, layer_name, lesnichestvo FROM imported_map_layer WHERE batch_id = ? LIMIT 1",
+                        (batch_id,)).fetchone()

@@ -9,6 +9,7 @@ AUDIT.md/requirements.txt) и файлы map_kvartala.geojson/map_vydela.geojson
 import json
 from pathlib import Path
 from typing import Optional
+from app import layer_publish
 import hmac
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
@@ -133,6 +134,8 @@ async def import_map_layer(
     эндпоинт принимал файл от кого угодно без всякой проверки (см.
     legacy/config.py:get_map_import_service_token, почему это
     обнаружилось именно сейчас и почему это не мелочь)."""
+    if (layer_name or file.filename) in layer_publish.LAYERS:
+        raise HTTPException(409, "Для замены лесосек обновите плагин QGIS.")
     suffix = Path(file.filename or "").suffix.lower() or ".geojson"
     if suffix not in (".geojson", ".json", ".zip", ".shp"):
         raise HTTPException(400, "Поддерживаются файлы .geojson/.json или .zip (Shapefile)")
@@ -158,6 +161,23 @@ async def import_map_layer(
         conn, layer_name or (file.filename or "Импорт QGIS"),
         _lesnichestvo_name(lesnichestvo_num), features,
     )
+
+
+@router.get("/import-layer/revision")
+def layer_revision(conn=Depends(get_conn), user=Depends(require_permission("map.import"))):
+    return layer_publish.state(conn)
+
+
+@router.post("/import-layer/replace")
+def replace_import_layer(body: layer_publish.Publication, conn=Depends(get_conn),
+                         user=Depends(require_permission("map.import"))):
+    return layer_publish.replace(conn, body, legacy_config.LCH_MAP)
+
+
+@router.post("/import-layer/restore")
+def restore_import_layer(body: layer_publish.Restore, conn=Depends(get_conn),
+                         user=Depends(require_permission("map.import"))):
+    return layer_publish.restore(conn, body.revision)
 
 
 @router.get("/import-layers")
@@ -855,9 +875,12 @@ def delete_import_layer(
     conn=Depends(get_conn),
     user=Depends(require_permission("map.import")),
 ):
-    deleted = map_import.delete_import_batch(conn, batch_id)
-    if not deleted:
+    batch = map_import.get_import_batch(conn, batch_id)
+    if not batch:
         raise HTTPException(404, "Слой с таким batch_id не найден")
+    if batch[1] in layer_publish.LAYERS:
+        raise HTTPException(409, "Удаление слоя лесосек запрещено отдельно. Используйте безопасную замену через новый плагин QGIS.")
+    deleted = map_import.delete_import_batch(conn, batch_id)
     return {"deleted": deleted}
 
 
