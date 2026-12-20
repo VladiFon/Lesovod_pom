@@ -171,6 +171,13 @@ def create_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
     """Сохраняет весь список фич одной загрузки под общим batch_id — по
     нему слой потом можно убрать с карты целиком одним действием (см.
     delete_import_batch). Возвращает {"batch_id":…, "created": N}."""
+    result = insert_batch(conn, layer_name, lesnichestvo, features)
+    conn.commit()
+    return result
+
+
+def insert_batch(conn, layer_name, lesnichestvo, features):
+    """Вставка без фиксации. Транзакцией управляет вызывающий код."""
     batch_id = uuid4().hex
     created = 0
     for feat in features:
@@ -194,7 +201,6 @@ def create_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
             ),
         )
         created += 1
-    conn.commit()
     return {"batch_id": batch_id, "created": created}
 
 
@@ -259,63 +265,6 @@ def delete_import_batch(conn, batch_id: str) -> int:
     cur = conn.execute("DELETE FROM imported_map_layer WHERE batch_id = ?", (batch_id,))
     conn.commit()
     return cur.rowcount
-
-
-def ensure_publish_schema(conn):
-    conn.execute("""CREATE TABLE IF NOT EXISTS map_publish_operation (
-        operation_id TEXT PRIMARY KEY,
-        batch_id TEXT NOT NULL,
-        layer_name TEXT NOT NULL,
-        lesnichestvo TEXT,
-        created_at TEXT DEFAULT (datetime('now','localtime'))
-    )""")
-    conn.commit()
-
-
-def replace_import_batch(conn, layer_name: str, lesnichestvo: Optional[str],
-                         features: List[dict], operation_id: str) -> dict:
-    """Атомарно принимает новую пачку и переключает лесничество.
-    Повтор с тем же operation_id возвращает тот же batch_id без дублирования."""
-    if not operation_id or len(operation_id) > 160:
-        raise ValueError("Нужен безопасный идентификатор операции публикации")
-    if not features:
-        raise ValueError("Пустой набор контуров запрещён для замены слоя")
-    ensure_publish_schema(conn)
-    old = conn.isolation_level
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        found = conn.execute("SELECT batch_id FROM map_publish_operation WHERE operation_id = ?",
-                             (operation_id,)).fetchone()
-        if found:
-            row = conn.execute("SELECT COUNT(*) FROM imported_map_layer WHERE batch_id = ?",
-                               (found[0],)).fetchone()
-            if not row or not row[0]:
-                raise ValueError("Операция уже отмечена, но её слой отсутствует")
-            conn.commit()
-            return {"batch_id": found[0], "created": row[0], "replaced": False, "replayed": True}
-        batch_id = uuid4().hex
-        for feat in features:
-            props = feat.get("properties") or {}
-            conn.execute("""INSERT INTO imported_map_layer
-                (batch_id, layer_name, lesnichestvo, kvartal, vydel, nazvanie,
-                 properties_json, geom_geojson, source_format)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (batch_id, layer_name, lesnichestvo,
-                 str(_find_field(props, _FIELD_ALIASES["kvartal"])) if _find_field(props, _FIELD_ALIASES["kvartal"]) is not None else None,
-                 str(_find_field(props, _FIELD_ALIASES["vydel"])) if _find_field(props, _FIELD_ALIASES["vydel"]) is not None else None,
-                 str(_find_field(props, _FIELD_ALIASES["nazvanie"])) if _find_field(props, _FIELD_ALIASES["nazvanie"]) is not None else None,
-                 json.dumps(props, ensure_ascii=False), json.dumps(feat["geometry"], ensure_ascii=False), "geojson"))
-        conn.execute("DELETE FROM imported_map_layer WHERE layer_name = ? AND lesnichestvo = ? AND batch_id != ?",
-                     (layer_name, lesnichestvo, batch_id))
-        conn.execute("INSERT INTO map_publish_operation(operation_id,batch_id,layer_name,lesnichestvo) VALUES(?,?,?,?)",
-                     (operation_id, batch_id, layer_name, lesnichestvo))
-        conn.commit()
-        return {"batch_id": batch_id, "created": len(features), "replaced": True, "replayed": False}
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.isolation_level = old
 
 
 def get_import_batch(conn, batch_id: str):
