@@ -187,6 +187,32 @@ def main():
                     assert r.is_success,(endpoint,r.status_code,r.text[:140])
                     assert method('/api/'+endpoint,json=payload,headers=h).json()==r.json()
                     print(endpoint,'REPLAY_OK')
+                # Незавершённый отчёт и квитанции переживают смену обоих каталогов.
+                proc.terminate()
+                proc.wait()
+                migrated = root / "moved"
+                migrated.mkdir()
+                db = db.rename(migrated / "copy.db")
+                storage = (root / "storage").rename(migrated / "storage")
+                env.update(LESOVOD_DB_PATH=str(db), LESOVOD_STORAGE_DIR=str(storage))
+                proc = start()
+                headers = login("field")
+                photo["headers"].update(headers)
+                new = client.post("/api/bot/photo", **photo)
+                assert new.status_code == 200, new.text
+                dst = Path(new.json()["photo_path"])
+                assert storage in dst.parents and dst.read_bytes() == b"image"
+                report = dict(telegram_id=f"app:{sid}", tip_raboty="test", photo_path=upload.json()["photo_path"])
+                replay = {**headers, "Idempotency-Key":str(uuid4())}
+                first = client.post("/api/bot/reports", headers=replay, json=report)
+                assert first.is_success, first.text
+                report.update(new.json())
+                second = client.post("/api/bot/reports", headers=replay, json=report)
+                assert second.json() == first.json(), second.text
+                assert sql("SELECT photo_path FROM raw_reports ORDER BY id DESC LIMIT 1") == [(str(dst),)]
+                dst.rename(dst.with_suffix(".absent"))
+                assert client.post("/api/bot/photo", **photo).status_code == 409
+                print("MOVE_RETRY_OK")
             finally:
                 proc.terminate()
                 proc.wait()

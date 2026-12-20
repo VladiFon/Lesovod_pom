@@ -1,6 +1,8 @@
 """Квитанция в той же транзакции, что и запись мобильного действия."""
 import hashlib
 import inspect
+import re
+from pathlib import PureWindowsPath
 import json
 import sqlite3
 from functools import wraps
@@ -47,6 +49,54 @@ def encode(value):
                       separators=(',', ':'), ensure_ascii=False)
 
 
+def photo_at_destination(old):
+    """Путь из сохранённой квитанции. Старый каталог никогда не открывается."""
+    from app.paths import UPLOADS_DIR
+    name = PureWindowsPath(old).name
+    if not re.fullmatch(r"[0-9a-f]{32}[.](jpg|jpeg|png|webp|heic)", name):
+        raise HTTPException(409, "Неизвестное имя фотографии")
+    base = UPLOADS_DIR / "mobile_photos"
+    path = base / name
+    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+        raise HTTPException(409, "Фото недоступно после переноса. Проверьте копию")
+    return str(path)
+
+
+def bind_photos(conn, actor, kw):
+    """Для повтора сохраняем исходное представление пути при вычислении хеша."""
+    canonical = dict(kw)
+    for key in ("body", "payload"):
+        model = kw.get(key)
+        if not hasattr(model, "model_copy"):
+            continue
+        current, original = {}, {}
+        for field in ("photo_path", "foto_stolb_delyanki", "foto_stolb_proby"):
+            path = getattr(model, field, None)
+            if not path:
+                continue
+            name = PureWindowsPath(path).name
+            if not re.fullmatch(r"[0-9a-f]{32}[.][a-z]+", name):
+                continue
+            rows = conn.execute(
+                "SELECT result FROM mobile_receipts_v1 WHERE actor=? AND instr(result,?)>0", (actor, name))
+            for row in rows:
+                value = json.loads(row[0])
+                if not isinstance(value, dict) or set(value) != {"photo_path"}:
+                    continue
+                old = value["photo_path"]
+                if not old or PureWindowsPath(old).name != name:
+                    continue
+                new = photo_at_destination(old)
+                if path not in (old, new):
+                    raise HTTPException(409, "Неверный путь фотографии")
+                current[field], original[field] = new, old
+                break
+        if current:
+            kw[key] = model.model_copy(update=current)
+            canonical[key] = model.model_copy(update=original)
+    return canonical
+
+
 def once(fn):
     signature = inspect.signature(fn, eval_str=True)
 
@@ -68,7 +118,8 @@ def once(fn):
         payload = kw.get("payload")
         if user.get("role") == "worker" and getattr(payload, "telegram_id", user.get("app_identity")) != user.get("app_identity"):
             raise HTTPException(403, "Другой автор действия")
-        data = {k:v for k,v in kw.items() if k not in ("conn","user","file")}
+        canonical = bind_photos(kw["conn"], actor, kw)
+        data = {k:v for k,v in canonical.items() if k not in ("conn","user","file")}
         if "file" in kw:
             stream = kw["file"].file
             data["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -82,7 +133,10 @@ def once(fn):
             if prior:
                 if prior[0] != digest:
                     raise HTTPException(409, "Идентификатор уже занят другим действием")
-                return json.loads(prior[1])
+                cached = json.loads(prior[1])
+                if request.url.path.endswith("/bot/photo"):
+                    cached["photo_path"] = photo_at_destination(cached["photo_path"])
+                return cached
             result = fn(*args, **{**kw,"conn":Transaction(conn)})
             if not conn.in_transaction:
                 raise RuntimeError("Нарушена граница транзакции")
