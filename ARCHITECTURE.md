@@ -35,3 +35,7 @@ Lesovod_pom объединяет веб-интерфейс и сервер с о
 В [Android](https://github.com/VladiFon/LesovodMobile/tree/v0.21.1) модули app и kubaturnik собираются отдельно. Сохранены [README из открытого PR №48](https://github.com/VladiFon/LesovodMobile/blob/9448e52d1c311248c5c04ac250b0d7067cab7777/README.md) и его исходная ревизия в реестре. Не считать этот PR объединённым.
 
 Карты ведутся в [QGIS 0.19.0](https://github.com/VladiFon/Qgisconnectlesovodmodul/blob/7076c16982c016c26f41b863cabdbc7d457d5596/lesovod_bridge/RUKOVODSTVO.md). Сохранить [раннее описание из PR №14](https://github.com/VladiFon/Qgisconnectlesovodmodul/blob/05e1bed98aceb7db7108c4151041bbb23cb7f846/lesovod_bridge/README.md) для сравнения. Официальная база ГИСлесхоз служит источником только для чтения. Загруженные в Lesovod_pom контуры хранятся отдельно в SQLite.
+
+## Мобильная доставка в черновиках этапа 9
+
+Идентификатор действия передаётся из корутины в фабрику вызовов Retrofit до смены потока OkHttp. Для отчёта и каждого фото используются разные устойчивые UUID. При сетевой ошибке Android сохраняет элемент в частном каталоге queue-v1 с атомарной заменой файла. Серверный обработчик после проверки доступа выполняет запись через соединение с отложенной фиксацией. Итог и квитанция фиксируются совместно. Границы защиты приведены в [контракте](API_CONTRACT.md) и [отчёте №7](docs/REPORT_07.md).
