@@ -70,6 +70,27 @@ class Backup(unittest.TestCase):
         self.assertEqual(self.sql(query,db=self.out/'lesovod.db'),[(str(self.out/'storage'/self.doc.name),)])
         self.assertEqual((self.out/'storage/photo.jpg').read_bytes(),b'image')
 
+    def test_photos(self):
+        tables = ('raw_reports','completed_works','geo_notes','breakdown_reports')
+        for table in tables:
+            self.sql(f'CREATE TABLE {table}(id INTEGER PRIMARY KEY,photo_path TEXT)')
+            self.sql(f'INSERT INTO {table} VALUES(1,?)',(str(self.storage/'photo.jpg'),))
+            self.sql(f'INSERT INTO {table} VALUES(2,NULL)')
+        self.snapshot()
+        self.cli('RESTORE_OK','--restore',self.copy,'--destination',self.out)
+        for table in tables:
+            query = f'SELECT photo_path FROM {table} WHERE id=1'
+            self.assertEqual(self.sql(query,db=self.out/'lesovod.db'),[(str(self.out/'storage/photo.jpg'),)])
+            self.assertEqual(self.sql(query),[(str(self.storage/'photo.jpg'),)])
+
+    def test_uncovered_photo(self):
+        self.sql('CREATE TABLE raw_reports(id INTEGER PRIMARY KEY,photo_path TEXT)')
+        self.sql('INSERT INTO raw_reports VALUES(1,?)',(str(self.env),))
+        self.snapshot('ERROR')
+        self.sql('UPDATE raw_reports SET photo_path=?',(str(self.storage/'missing.jpg'),))
+        self.snapshot('ERROR')
+        self.assertFalse(self.copy.exists())
+
     def test_damage(self):
         self.snapshot()
         for item in ('lesovod.db','storage/photo.jpg','manifest.json'):
