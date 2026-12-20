@@ -1,40 +1,188 @@
-"""Проверяемая копия SQLite и файлового хранилища. Без секретов в журнале."""
-from __future__ import annotations
-import argparse, hashlib, json, os, shutil, sqlite3, sys
+"""Снимок SQLite и storage. Пробное восстановление всегда отдельно."""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
-def fail(message: str) -> None:
-    print("[backup] ОШИБКА: " + message, file=sys.stderr)
-    raise SystemExit(2)
+MANIFEST = "manifest.json"
 
-def main() -> int:
-    p=argparse.ArgumentParser()
-    p.add_argument("--db",required=True);p.add_argument("--storage",required=True)
-    p.add_argument("--destination",required=True);p.add_argument("--manifest",required=True)
-    a=p.parse_args(); db=Path(a.db); storage=Path(a.storage); dest=Path(a.destination)
-    if not db.is_file(): fail("исходная база не найдена")
-    if not storage.is_dir(): fail("исходное хранилище не найдено")
-    dest.mkdir(parents=True,exist_ok=False)
-    copy=dest/"lesovod.db"
+
+class BackupError(ValueError):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise BackupError(message)
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def inventory(root):
+    require(root.is_dir() and not root.is_symlink() and not root.is_junction(), "Нет обычного каталога хранения")
+    result = {}
+    def abort(exc):
+        raise exc
+    for folder, dirs, files in os.walk(root, onerror=abort):
+        for name in dirs + files:
+            p = Path(folder) / name
+            require(not p.is_symlink() and not p.is_junction(), "Обнаружена ссылка в данных")
+            if name in files:
+                require(p.is_file(), "Необычный тип файла")
+                result[p.relative_to(root).as_posix()] = digest(p)
+    return result
+
+
+def check_db(path, original, files, relocate=None):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size, "Нет базы")
+    mode = "rw" if relocate else "ro&immutable=1"
+    with closing(sqlite3.connect(path.as_uri()+"?mode="+mode, uri=True)) as c:
+        require(c.execute("PRAGMA integrity_check").fetchall() == [('ok',)], "Нарушена целостность")
+        require(not c.execute("PRAGMA foreign_key_check").fetchone(), "Нарушены связи")
+        require(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'").fetchone(),
+                "Нет таблицы документов")
+        rows = c.execute("SELECT id,file_path FROM documents WHERE status IN ('готов','архив')").fetchall()
+        for key, filename in rows:
+            path_doc = Path(filename)
+            require(path_doc.is_absolute() and path_doc.is_relative_to(original),
+                    "Путь документа вне storage")
+            rel = path_doc.relative_to(original)
+            require('..' not in rel.parts and rel.as_posix() in files, "Отсутствует документ")
+            if relocate:
+                c.execute("UPDATE documents SET file_path=? WHERE id=?", (str(relocate / rel), key))
+        c.commit()
+        return len(rows)
+
+
+def validate(folder, config=None):
+    require((folder/MANIFEST).is_file(), "Нет манифеста")
+    meta = json.loads((folder/MANIFEST).read_text(encoding="utf8"))
+    require(meta["format"] == 1, "Неизвестная версия")
+    require({p.name for p in folder.iterdir()} == {MANIFEST, "lesovod.db", "storage"},
+            "Состав копии изменился")
+    require(digest(folder/'lesovod.db') == meta["database"], "Контрольная сумма базы не совпала")
+    require(inventory(folder/'storage') == meta["files"], "Состав или содержимое файлов изменилось")
+    require(Path(meta['source']).is_absolute(), "Не указан исходный путь")
+    check_db(folder/'lesovod.db', Path(meta["source"]), meta["files"])
+    if meta['config']:
+        require(config and inventory(config) == meta['config'], "Проверьте защищённую копию настроек")
+    return meta
+
+
+def separate(dest, source):
+    require(not dest.is_relative_to(source) and not source.is_relative_to(dest),
+            "Пути источника и назначения пересекаются")
+
+
+def create(db, storage, dest, settings=None, private=None):
+    require(db.is_file() and db.stat().st_size and storage.is_dir(), "Нет базы или storage")
+    require(not dest.exists(), "Каталог назначения уже существует")
+    separate(dest, storage)
+    separate(db, storage)
+    if settings:
+        separate(private, storage)
+        separate(private, dest)
+        require(private.parent.is_dir() and not private.exists(), "Нужна отдельная защищённая папка")
+        private.mkdir(mode=0o700)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Блокировка не даёт другим SQLite-писателям изменить записи в ходе снимка.
+    # Для внешних файлов требуется окно без записи и повторная сверка дерева.
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        stage = Path(temp)/"snapshot"
+        stage.mkdir()
+        with closing(sqlite3.connect(db.as_uri()+"?mode=rw", uri=True, timeout=10)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            baseline = inventory(storage)
+            with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True)) as src, \
+                    closing(sqlite3.connect(stage/'lesovod.db')) as out:
+                src.backup(out)
+                out.execute('PRAGMA journal_mode=DELETE')
+            shutil.copytree(storage, stage/'storage', symlinks=True)
+            conf = {}
+            for name, path in (settings or {}).items():
+                conf[name] = digest(path)
+                shutil.copyfile(path, private/name)
+                require(conf[name] == digest(path), "Настройки менялись во время копирования")
+            meta = dict(format=1, source=str(storage), database=digest(stage/'lesovod.db'),
+                        files=baseline, config=conf)
+            (stage/MANIFEST).write_text(json.dumps(meta, ensure_ascii=False, indent=2),encoding="utf8")
+            validate(stage, private)
+            require(inventory(storage) == baseline, "Хранилище изменилось. Повторите в окно без записи")
+            require(not dest.exists(), "Папка уже занята")
+            stage.rename(dest)
+    print(f"[backup] COPY_OK {dest.name} файлов {len(baseline)}. Восстановление не выполнялось.")
+
+
+def restore(folder, dest, config=None):
+    separate(folder, dest)
+    if config:
+        separate(config, dest)
+    require(not dest.exists(), "Для восстановления нужен новый каталог")
+    meta = validate(folder, config)
+    separate(Path(meta["source"]), dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        stage = Path(temp)/'restored'
+        shutil.copytree(folder, stage, symlinks=True)
+        require(validate(stage, config) == meta, "Подмена снимка")
+        (stage/MANIFEST).unlink()
+        count = check_db(stage/'lesovod.db', Path(meta['source']), meta['files'], dest/'storage')
+        require(not dest.exists(), "Каталог занят")
+        stage.rename(dest)
+    check_db(dest/'lesovod.db', dest/'storage', inventory(dest/'storage'))
+    require(inventory(dest/'storage') == meta['files'], "Ошибка проверки после переноса")
+    print(f"[backup] RESTORE_OK документов {count}. Настройки не активированы.")
+
+
+def scheduled(env, root, protected):
+    values = {}
+    for line in env.read_text(encoding="utf-8-sig").splitlines():
+        k, sep, value = line.partition('=')
+        if sep:
+            values[k.strip()] = value.strip().strip('"')
+    db, storage, app = [Path(values['LESOVOD_'+k]) for k in ('DB_PATH','STORAGE_DIR','APP_DIR')]
+    require(all(p.is_absolute() for p in (db, storage, app)) and app.is_dir(), "Проверьте пути в .env")
+    stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    settings = {".env":env}
+    if (app/'secrets.json').exists():
+        settings["secrets.json"] = app/'secrets.json'
+    create(db.resolve(), storage.resolve(), root/stamp, settings, protected/stamp)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for name in ('db','storage','destination','env-file','backup-root','config-root','verify','restore','config'):
+        parser.add_argument('--'+name, type=lambda s: Path(s).resolve())
+    parser.add_argument('--manifest', choices=[MANIFEST], default=MANIFEST)
+    a = parser.parse_args()
     try:
-        with sqlite3.connect(db) as src, sqlite3.connect(copy) as out:
-            src.backup(out, pages=256)
-            if out.execute("PRAGMA integrity_check").fetchone()[0]!="ok": fail("integrity_check копии не пройден")
-            if out.execute("PRAGMA foreign_key_check").fetchall(): fail("foreign_key_check копии не пройден")
-        target=dest/"storage";shutil.copytree(storage,target)
-        files=[]
-        for f in sorted(target.rglob("*")):
-            if f.is_file():
-                rel=f.relative_to(dest).as_posix()
-                files.append({"path":rel,"bytes":f.stat().st_size,"sha256":hashlib.sha256(f.read_bytes()).hexdigest()})
-        manifest=dest/a.manifest
-        manifest.parent.mkdir(parents=True,exist_ok=True)
-        manifest.write_text(json.dumps({"db":"lesovod.db","files":files},ensure_ascii=False,indent=2),encoding="utf-8")
-        (dest/"VERIFIED").write_text("Проверено integrity_check, foreign_key_check и контрольными хешами\n",encoding="utf-8")
-        print(f"[backup] OK: база, {len(files)} файлов и манифест проверены")
-        return 0
-    except Exception as e:
-        shutil.rmtree(dest,ignore_errors=True)
-        fail(str(e))
+        require(sum(bool(x) for x in (a.verify,a.restore,a.env_file,a.db))==1, "Выберите один режим")
+        if a.verify:
+            validate(a.verify,a.config)
+            print("[backup] CHECK_OK. Восстановление не выполнялось.")
+        elif a.restore and a.destination:
+            restore(a.restore,a.destination,a.config)
+        elif a.env_file and a.backup_root and a.config_root:
+            scheduled(a.env_file,a.backup_root,a.config_root)
+        elif a.db and a.storage and a.destination:
+            create(a.db,a.storage,a.destination)
+        else:
+            raise ValueError("Не хватает параметров")
+    except Exception as exc:
+        print("[backup] ERROR", str(exc) if isinstance(exc, BackupError) else type(exc).__name__, file=sys.stderr)
+        return 1
+    return 0
 
-if __name__=="__main__":main()
+
+if __name__ == "__main__":
+    sys.exit(main())
