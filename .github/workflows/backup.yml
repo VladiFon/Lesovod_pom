@@ -24,5 +24,6 @@ jobs:
           path: |
             deploy/CHECK_LOCAL.bat
             deploy/local_check.py
+            deploy/check_entry.py
             deploy/backup_verify.py
             deploy/LOCAL_CHECK.md
