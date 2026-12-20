@@ -1,6 +1,6 @@
-# Реестр открытых PR к отчёту №9
+# Реестр открытых PR к отчётам №9 и №10
 
-Снимок открытых запросов по GitHub. Направление указано от исходной ветки к цели. В графе «Ранее» перечислены все открытые PR с коммитами-предками внутри того же репозитория. В графе совпадений первое число показывает файлы с идентичным итогом относительно текущей основной ветки, второе — размер изменения относительно общего предка с целью. Общие пути сами по себе не доказывают дубль. CI показывает результаты заданий на момент сверки. Отсутствие результата не считается успехом.
+Сверка для [отчёта №10](REPORT_10.md). Состав 30 запросов и их цели сохранились. Срез до добавления отчёта №10 в №82. Историческое состояние №9 доступно в коммите 8d1ca3b3. Направление указано от исходной ветки к цели. В графе «Ранее» перечислены все открытые PR с коммитами-предками внутри того же репозитория. В графе совпадений первое число показывает файлы с идентичным итогом относительно текущей основной ветки, второе — размер изменения относительно общего предка с целью. Общие пути сами по себе не доказывают дубль. CI показывает результаты заданий на момент сверки. Отсутствие результата не считается успехом.
 
 ## Lesovod_pom
 
@@ -27,17 +27,17 @@
 | [№79](https://github.com/VladiFon/Lesovod_pom/pull/79) Этап 9. Отчёт №7, контракт и локальная проверка сертификатов <br>`305b49cc` | `codex/docs9` → `codex/stage8-report` | 70, 76 | 0/7 · 70, 76, 82 | нет | нет данных | готов к объединению |
 | [№80](https://github.com/VladiFon/Lesovod_pom/pull/80) Этап 10. Повторная проверка автономной диагностики Windows <br>`c2e20ca7` | `codex/win10` → `codex/win9` | 72, 73, 74, 77 | 0/2 · 74, 77 | нет | [✓](https://github.com/VladiFon/Lesovod_pom/actions/runs/50631146670/job/156229983874) [✓](https://github.com/VladiFon/Lesovod_pom/actions/runs/50631146619/job/156229984024) [✓](https://github.com/VladiFon/Lesovod_pom/actions/runs/50631146619/job/156229983681) [✓](https://github.com/VladiFon/Lesovod_pom/actions/runs/50631146670/job/156230206673) | требует локальной проверки |
 | [№81](https://github.com/VladiFon/Lesovod_pom/pull/81) Этап 10. Повтор мобильного отчёта после переноса базы и фотографий <br>`b3ce1311` | `codex/api10` → `codex/srv9` | 71, 78 | 0/2 · 78 | нет | [✓](https://github.com/VladiFon/Lesovod_pom/actions/runs/50631733994/job/156231826273) | требует локальной проверки |
-| [№82](https://github.com/VladiFon/Lesovod_pom/pull/82) Отчёт №8. Защита мобильных данных и испытание обновлений <br>`b5d2d67f` | `codex/doc10` → `codex/docs9` | 70, 76, 79 | 0/5 · 70, 76, 79 | нет | нет данных | требует локальной проверки |
+| [№82](https://github.com/VladiFon/Lesovod_pom/pull/82) Отчёт №8. Защита мобильных данных и испытание обновлений <br>`8d1ca3b3` | `codex/doc10` → `codex/docs9` | 70, 76, 79 | 0/8 · 70, 76, 79 | нет | нет данных | готов к объединению |
 
 ## LesovodMobile
 
 | PR и назначение | Источник → цель | Ранее | Совпадения и пересечения с PR | Конфликт с целью | CI | Решение |
 |---|---|---|---|---|---|---|
 | [№48](https://github.com/VladiFon/LesovodMobile/pull/48) chore: add gitignore/README and stop tracking IDE files <br>`9448e52d` | `chore/phase1-repo-cleanup` → `main` | — | 0/15 · — | нет | [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/46283825953/job/141411793834) | требует исправлений |
-| [№49](https://github.com/VladiFon/LesovodMobile/pull/49) Постоянные инструкции Codex для Android <br>`1334ab32` | `codex/project-docs` → `main` | — | 0/1 · 50 | нет | [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/49978431802/job/154053421671) | требует локальной проверки |
-| [№50](https://github.com/VladiFon/LesovodMobile/pull/50) Этап 8. README и сохранность офлайн-очереди <br>`008d84e9` | `codex/stage8-guide` → `codex/project-docs` | 49 | 0/2 · 49, 51 | нет | нет данных | требует локальной проверки |
+| [№49](https://github.com/VladiFon/LesovodMobile/pull/49) Постоянные инструкции Codex для Android <br>`1334ab32` | `codex/project-docs` → `main` | — | 0/1 · 50 | нет | [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/49978431802/job/154053421671) | блокировка подписи |
+| [№50](https://github.com/VladiFon/LesovodMobile/pull/50) Этап 8. README и сохранность офлайн-очереди <br>`008d84e9` | `codex/stage8-guide` → `codex/project-docs` | 49 | 0/2 · 49, 51 | нет | нет данных | блокировка подписи |
 | [№51](https://github.com/VladiFon/LesovodMobile/pull/51) Этап 9. Защита очереди и изолированный стенд Android <br>`7723494e` | `codex/android9` → `codex/stage8-guide` | 49, 50 | 0/31 · 50, 52 | нет | нет данных | требует исправлений |
-| [№52](https://github.com/VladiFon/LesovodMobile/pull/52) Этап 10. Сохранение до запроса, разделение сотрудников и лабораторное обновление <br>`d176ebe4` | `codex/mob10` → `codex/android9` | 49, 50, 51 | 0/30 · 51 | нет | [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339073/job/156324591052) [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339198/job/156324591000) [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339074/job/156324591884) | требует исправлений |
+| [№52](https://github.com/VladiFon/LesovodMobile/pull/52) Этап 10. Сохранение до запроса, разделение сотрудников и лабораторное обновление <br>`d176ebe4` | `codex/mob10` → `codex/android9` | 49, 50, 51 | 0/30 · 51 | нет | [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339073/job/156324591052) [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339198/job/156324591000) [✓](https://github.com/VladiFon/LesovodMobile/actions/runs/50661339074/job/156324591884) | требует локальной проверки |
 
 ## Qgisconnectlesovodmodul
 
