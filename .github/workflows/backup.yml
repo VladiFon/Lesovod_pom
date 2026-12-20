@@ -15,4 +15,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest discover -s deploy -p test_backup_verify.py -v
+      - run: python -m unittest discover -s deploy -v
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: Lesovod-Local-Check
+          retention-days: 14
+          path: |
+            deploy/CHECK_LOCAL.bat
+            deploy/local_check.py
+            deploy/backup_verify.py
+            deploy/LOCAL_CHECK.md
