@@ -2,6 +2,10 @@ from pathlib import Path
 import shutil, subprocess, sys, tempfile, json, sqlite3, os
 import patch as u
 from patch import digest,need
+import traceback
+def diagnostic(kind, exc, tb):
+    print('::error::'+str(exc).replace('\n',' ')[:400]+' '+str(traceback.extract_tb(tb)[-1]))
+sys.excepthook=diagnostic
 V='b429f0631d29c173574f422662670ba88fa76d60'
 B='64fab7cf9e2dc82820ea431c0cef412081ba140a'
 P=Path(os.getenv('OUT_DIR','package')).resolve()
@@ -105,8 +109,14 @@ if sys.platform=='win32':
         (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
         before=u.tree(root)
         for mode,confirm in [('CHECK',''),('INSTALL','INSTALL85'),('RETURN','RETURN85')]:
-            result=subprocess.run(['cmd','/d','/c',mode+'.bat'],cwd=trial,input=f'{root}\n{confirm}\n\n'.encode(),stdout=subprocess.PIPE)
-            print(result.stdout.decode('utf8','replace'))
+            import time
+            child=subprocess.Popen(['cmd','/d','/c',mode+'.bat'],cwd=trial,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+            child.stdin.write((str(root)+'\r\n').encode())
+            child.stdin.flush()
+            time.sleep(1)
+            output,_=child.communicate((confirm+'\r\n\r\n').encode(),timeout=45)
+            result=subprocess.CompletedProcess([],child.returncode,output)
+            print('::notice::'+result.stdout.decode('utf8','replace').replace('\n',' ').replace('\r',' ')[:800])
             need(b'STOP' not in result.stdout,mode)
             if mode=='INSTALL':
                 need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
