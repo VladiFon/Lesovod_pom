@@ -47,3 +47,29 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+  simple:
+    if: github.event.before == '24713b620e97e1f68871a882e6915a9f064f02ec'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50792095850
+          name: Lesovod-Otsrochki-Win
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50796610560
+          name: Lesovod-Request-Settings
+          path: new
+      - run: python -X utf8 deploy/web85/simple.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lesovod-update-settings-24713b6
+          path: simple/
+          retention-days: 30
+          if-no-files-found: error
