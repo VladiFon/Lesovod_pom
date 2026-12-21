@@ -1,0 +1,26 @@
+name: Диагностика версии Windows
+on:
+  push:
+    branches: [codex/web-fixes]
+    paths: [.github/workflows/version85.yml]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.event.before == '4777a33357a6604a308616fea0efb5ade3f39b60'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B deploy/web85/diagnostic_build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lesovod-DIAG
+          path: diagnostic/
+          retention-days: 30
+          if-no-files-found: error
