@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   pack:
-    if: github.event.before == 'b429f0631d29c173574f422662670ba88fa76d60'
+    if: github.event.before == 'a92c771385c937dd0b168a53447c63aa2d94c2c5'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -26,7 +26,7 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: python -m pip download --only-binary=:all: -d wheels "reportlab>=4" "pypdf>=4" pillow charset-normalizer
+      - run: python -m pip download --only-binary=":all:" -d wheels "reportlab>=4" "pypdf>=4" pillow charset-normalizer
       - run: python -B deploy/web85/build.py
       - uses: actions/upload-artifact@v4
         with:
