@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   diagnostic:
-    if: github.event.before == '4777a33357a6604a308616fea0efb5ade3f39b60'
+    if: github.event.before == '69eeff1da3c4514d66a3a7204f7e04abe7604a3c'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,10 +17,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -B deploy/web85/diagnostic_build.py
+      - run: python -B deploy/web85/check_build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-DIAG
+          name: Lesovod-CHECK-ONLY
           path: diagnostic/
           retention-days: 30
           if-no-files-found: error
