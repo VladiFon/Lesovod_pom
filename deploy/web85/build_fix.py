@@ -113,6 +113,16 @@ if sys.platform=='win32':
         script=trial/'update.py'
         script.write_text(script.read_text(encoding='utf8').replace('58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f',u.hashlib.sha256(b'').hexdigest()),encoding='utf8')
         (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
+        previous=Path('prior/site')
+        previous_index=previous/'frontend/dist/index.html'
+        need(digest(previous_index)=='4cdbead78d4e3f42db327a6d4e43a7a850d89cf8d398e178e8f4c62a7bdf4c6b','previous index')
+        for f in (previous/'backend').rglob('*.py'):
+            need(digest(f)==digest(P/'site'/f.relative_to(previous)),'previous backend')
+        shutil.copytree(previous,root,dirs_exist_ok=True)
+        js_old=root/'frontend/dist/assets/index-BoY2Bygo.js'
+        check_sum=u.hashlib.sha256(('frontend/dist/assets/index-BoY2Bygo.js '+digest(js_old)).encode()).hexdigest()
+        script.write_text(script.read_text(encoding='utf8').replace('bf70bf1372de393be7474f33d0360775089843656c8fada804da1afe09da5bf2',check_sum),encoding='utf8')
+        (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
         marker=root/'backend/app/bots/__init__.py'
         marker.write_bytes(b'x')
         import importlib.util

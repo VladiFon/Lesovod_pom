@@ -5,9 +5,10 @@ on:
     paths: [.github/workflows/web85-package.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   pack:
-    if: github.event.before == '791506f8bed311cb3f49022bea7beca2686b8f46'
+    if: github.event.before == 'fa563acfe94f327728122ba012e49b2afbda7d52'
     runs-on: windows-2022
     timeout-minutes: 15
     env:
@@ -32,10 +33,16 @@ jobs:
           $os = Get-CimInstance Win32_OperatingSystem
           Write-Output "::notice::$($os.Caption) $($os.Version)"
       - run: python -m pip install --target offline_libs --no-compile --only-binary=":all:" reportlab pypdf pillow python-docx openpyxl fastapi xlrd
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50781242032
+          name: Lesovod-Web-Offline-b429f06
+          path: prior
       - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-Otsrochki
+          name: Lesovod-Otsrochki-Win
           path: package/
           include-hidden-files: true
           if-no-files-found: error

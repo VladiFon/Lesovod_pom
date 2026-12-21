@@ -36,9 +36,11 @@ def preflight(root, old):
         if f.is_file() and f.suffix.lower() in ('.js','.css'):
             assets.append(f.relative_to(root).as_posix()+' '+digest(f))
     expected='58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f'
-    if digest(root/'frontend/dist/index.html')=='8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0':
+    previous_indexes=['8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0',
+                      '4cdbead78d4e3f42db327a6d4e43a7a850d89cf8d398e178e8f4c62a7bdf4c6b']
+    if digest(root/'frontend/dist/index.html') in previous_indexes:
         expected='bf70bf1372de393be7474f33d0360775089843656c8fada804da1afe09da5bf2'
-        old['frontend/dist/index.html']=['8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0']
+        old['frontend/dist/index.html']=previous_indexes
         for f in (P/'site/backend').rglob('*.py'):
             if f.name not in ('main.py','requests_xlsx.py'):
                 old[f.relative_to(P/'site').as_posix()]=[digest(f)]
