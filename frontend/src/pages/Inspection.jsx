@@ -1,3 +1,4 @@
+import DeferralRequests from "../components/DeferralRequests.jsx";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, API_BASE_URL } from "../api/client.js";
 import { pollTask } from "../hooks/useTaskPolling.js";
@@ -1025,6 +1026,7 @@ export default function Inspection() {
   const can = useCan();
   // «Нужна отсрочка»: #/inspection?otsrochka=1 открывает окно (из «Ждёт меня»)
   const [otsrochkaParam, setOtsrochkaParam] = useScreenParam("inspection", "otsrochka");
+  const [requestsOpen,setRequestsOpen]=useState(false);
   const [otsrochkaOpen, setOtsrochkaOpen] = useState(false);
   const [otsrochkaN, setOtsrochkaN] = useState(0);
   const loadOtsrochkaN = useCallback(() => {
@@ -1112,6 +1114,7 @@ export default function Inspection() {
       <Card padding={false} className="flex flex-col" style={{ flex: "1 1 280px", maxWidth: 420 }}>
         <div className="p-3.5 flex flex-col gap-2.5 border-b border-border">
           <div className="flex flex-wrap gap-2">
+            {can("inspection.edit") && <Button variant="primary" size="sm" onClick={()=>setRequestsOpen(true)}>Заявки на отсрочку</Button>}
             <Button variant="secondary" size="sm" onClick={handleBlankTemplate} loading={blankLoading}>
               ↓ Пустой бланк акта
             </Button>
@@ -1244,6 +1247,7 @@ export default function Inspection() {
         </Card>
       )}
       </div>
+      {requestsOpen && <DeferralRequests onClose={()=>setRequestsOpen(false)}/>}
       <OtsrochkaModal
         open={otsrochkaOpen}
         onClose={() => setOtsrochkaOpen(false)}

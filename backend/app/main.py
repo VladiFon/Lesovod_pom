@@ -158,6 +158,7 @@ app.include_router(trelevka.router)
 app.include_router(korzina_router.router)
 app.include_router(proby.router)
 app.include_router(zhdet.router)
+from app import requests_xlsx  # регистрирует маршруты заявлений до подключения роутера
 app.include_router(otsrochka.router)
 app.include_router(otchety.router)
 app.include_router(kvesty.router)

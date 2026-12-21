@@ -35,7 +35,14 @@ def preflight(root, old):
     for f in (root/'frontend/dist/assets').rglob('*'):
         if f.is_file() and f.suffix.lower() in ('.js','.css'):
             assets.append(f.relative_to(root).as_posix()+' '+digest(f))
-    need(hashlib.sha256('\n'.join(sorted(assets)).encode()).hexdigest()=='58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f','Набор JS/CSS изменился после диагностики')
+    expected='58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f'
+    if digest(root/'frontend/dist/index.html')=='8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0':
+        expected='bf70bf1372de393be7474f33d0360775089843656c8fada804da1afe09da5bf2'
+        old['frontend/dist/index.html']=['8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0']
+        for f in (P/'site/backend').rglob('*.py'):
+            if f.name not in ('main.py','requests_xlsx.py'):
+                old[f.relative_to(P/'site').as_posix()]=[digest(f)]
+    need(hashlib.sha256('\n'.join(sorted(assets)).encode()).hexdigest()==expected,'Набор JS/CSS изменился после диагностики')
     for name, h in old.items():
         f = root/name
         need(f.is_file() and digest(f) in h, 'Отличается от 64fab7c или отсутствует '+name)
@@ -118,8 +125,8 @@ def apply(root):
 
 def revert(root, dest, original):
     need(tree(dest)==original,'Копия изменилась')
-    saved = root.with_name(root.name+'.failedWebB429')
-    need(not saved.exists(),'Уже есть каталог failedWebB429')
+    saved = root.with_name(root.name+'.failedRequests')
+    need(not saved.exists(),'Уже есть каталог failedRequests')
     root.rename(saved)
     shutil.copytree(dest,root)
     need(tree(root)==original,'Не удалось проверить возврат')
@@ -135,8 +142,8 @@ def main():
     need(root.parent!=root and not P.is_relative_to(root) and not root.is_relative_to(P) and not str(root).startswith('\\\\'),'Нужен отдельный локальный каталог')
     need(root.name.lower()=='lesovod','Выберите корень Lesovod, не резервную копию')
     regular(root)
-    dest = root.with_name(root.name+'.beforeWebB429')
-    record = dest.with_suffix('.beforeWebB429.json')
+    dest = root.with_name(root.name+'.beforeRequests')
+    record = dest.with_suffix('.beforeRequests.json')
     if mode=='return':
         regular(dest)
         regular(record)
@@ -156,7 +163,7 @@ def main():
         print('Код и интерфейс совпадают. Конфигурация и база не проверялись.')
         return
     db = paths(root)
-    print('Файлы 64fab7cf и пути проверены. Службы и внешние документы проверьте вручную.')
+    print('Файлы сайта и пути проверены. Службы и внешние документы проверьте вручную.')
     if mode=='install':
         need(not os.path.lexists(dest) and not os.path.lexists(record),'Уже есть резервная копия')
         need(input('Стенд проверен, есть отдельная копия, все службы остановлены. Введите INSTALL85: ')=='INSTALL85','Отмена')

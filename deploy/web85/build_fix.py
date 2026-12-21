@@ -6,7 +6,7 @@ import traceback
 def diagnostic(kind, exc, tb):
     print('::error::'+str(exc).replace('\n',' ')[:400]+' '+str(traceback.extract_tb(tb)[-1]))
 sys.excepthook=diagnostic
-V='b429f0631d29c173574f422662670ba88fa76d60'
+V=subprocess.check_output(['git','rev-parse','HEAD']).decode().strip()
 B='64fab7cf9e2dc82820ea431c0cef412081ba140a'
 P=Path(os.getenv('OUT_DIR','package')).resolve()
 P.mkdir()
@@ -34,15 +34,17 @@ for n in git('ls-tree','-r','--name-only',B,'backend/app','backend/legacy','back
 old['frontend/dist/index.html']=['c8a4f3cf695c971e28042c9758b70b828b279aee7b3fc7fb5c3bb151c98fe2b7']
 (P/'baseline.json').write_text(json.dumps(old,indent=1))
 names=git('diff','--name-only',B,V,'--','backend/app','backend/legacy').decode().splitlines()
-need(len(names)==5,'backend')
+need(set(names)=={'backend/app/database.py','backend/app/kniga_lvlr.py','backend/app/routers/kniga_lvlr.py',
+    'backend/app/routers/delyanki.py','backend/legacy/delyanka.py','backend/app/main.py',
+    'backend/app/requests_xlsx.py','backend/app/shablony/otsrochki.xlsx'},'backend')
 for n in names:
     dst=P/'site'/n
     dst.parent.mkdir(parents=True,exist_ok=True)
     dst.write_bytes(git('show',V+':'+n))
 dist=Path(os.getenv('DIST_DIR','frontend/dist'))
-need(digest(dist/'assets/index-DYEEi5KY.css')=='ea2f6bf7b7fb53649a8b616fd38f4272ee8fd488bd90bee3c07c491d520f614c','CSS')
+css,=list(dist.glob('assets/*.css'))
 js,=list(dist.glob('assets/*.js'))
-for f in (js,dist/'index.html'):
+for f in (js,css,dist/'index.html'):
     need(f.name in (dist/'index.html').read_text(encoding='utf8') or f.name=='index.html','JS')
     put(f,'site/frontend/dist/'+f.relative_to(dist).as_posix())
 (P/'VERSION.txt').write_text(B+' -> '+V+'\n'+'\n'.join(n for n,h in u.tree(P/'site').items() if h))
@@ -152,7 +154,7 @@ if sys.platform=='win32':
             need(b'STOP' not in result.stdout and ('Код и интерфейс совпадают' if mode=='CHECK' else 'Пробная миграция SQLite прошла' if mode=='INSTALL' else 'Прежний каталог восстановлен').encode() in result.stdout,mode)
             if mode=='INSTALL':
                 need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
-                saved=root.with_name('Lesovod.beforeWebB429')
+                saved=root.with_name('Lesovod.beforeRequests')
                 need(u.tree(saved)==before,'backup')
                 for f in data.iterdir():
                     need(digest(f)==before[f.relative_to(root).as_posix()],'attachments')

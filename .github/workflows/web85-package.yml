@@ -1,4 +1,4 @@
-name: Два исправления сайта 64fab7c
+name: Заявки на отсрочку — Windows
 on:
   push:
     branches: [codex/web-fixes]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   pack:
-    if: github.event.before == '70c5f62ac9115318f3416da4ac87e42f473ad800'
+    if: github.event.before == '791506f8bed311cb3f49022bea7beca2686b8f46'
     runs-on: windows-2022
     timeout-minutes: 15
     env:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: git diff --exit-code b429f0631d29c173574f422662670ba88fa76d60 HEAD -- frontend backend
+      - run: git diff --exit-code b429f0631d29c173574f422662670ba88fa76d60 HEAD -- backend/legacy backend/app/database.py backend/app/kniga_lvlr.py backend/app/routers
       - run: npm ci --no-audit --no-fund
         working-directory: frontend
       - run: npm run build
@@ -35,7 +35,7 @@ jobs:
       - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-Web-Offline-b429f06
+          name: Lesovod-Otsrochki
           path: package/
           include-hidden-files: true
           if-no-files-found: error

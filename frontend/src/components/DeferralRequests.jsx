@@ -1,0 +1,88 @@
+import React, {useEffect, useRef, useState} from "react";
+import Modal from "./Modal.jsx";
+import Button from "./Button.jsx";
+import {api, API_BASE_URL} from "../api/client.js";
+
+const field = "block w-full rounded border border-border px-2 py-2 bg-surface text-sm";
+const sum = xs => xs.some(x => x == null) ? "—" : xs.reduce((a,b)=>a+b,0).toLocaleString("ru-RU",{maximumFractionDigits:3});
+const today = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+export default function DeferralRequests({onClose}) {
+  const [data,setData]=useState(null), [error,setError]=useState("");
+  const [selected,setSelected]=useState([]), [query,setQuery]=useState("");
+  const [group,setGroup]=useState(""), [forest,setForest]=useState("");
+  const [busy,setBusy]=useState(false), lock=useRef(false);
+  const [form,setForm]=useState({issued:today(),until:"",other:"",director:"",forester:""});
+  useEffect(()=>{
+    api.get("/otsrochka/requests/list").then(d=>{
+      setData(d);
+      setForm(f=>({...f,forester:d.forester||""}));
+    }).catch(e=>setError(e.message));
+  },[]);
+  const plots=data?.plots||[];
+  const rows=plots.filter(p=>(!group||group===p.group)&&(!forest||forest===data.forest)&&
+    query.trim().toLowerCase().split(/\s+/).every(q=>[p.ticket,p.nazvanie,...p.lines.flatMap(l=>[l.q,l.v,l.cut])].some(v=>String(v??"").toLowerCase().includes(q))));
+  const picked=plots.filter(p=>selected.includes(p.id));
+  const warnings=picked.filter(p=>p.warnings.length);
+  const change=k=>e=>setForm({...form,[k]:e.target.value});
+  const download=async()=>{
+    if(lock.current||!picked.length)return;
+    if(warnings.length&&!window.confirm("Есть неполные данные. Пропуски и неполные итоги останутся пустыми. Продолжить?"))return;
+    lock.current=true;
+    setBusy(true);
+    setError("");
+    try{
+      const res=await fetch(API_BASE_URL+"/otsrochka/requests/export",{
+        method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+localStorage.getItem("lesovod_token")},
+        body:JSON.stringify({...form,other:form.other||null,ids:selected,fingerprint:data.fingerprint})
+      });
+      if(!res.ok){
+        const msg=(await res.json()).detail;
+        throw new Error(typeof msg==="string"?msg:"Проверьте даты и данные подписантов.");
+      }
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(await res.blob());
+      a.download="Заявления_"+form.issued+".xlsx";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    }catch(e){setError(e.message);}
+    finally{setBusy(false);lock.current=false;}
+  };
+  return <Modal open title="Заявки на отсрочку" size="xl" onClose={onClose}
+    footer={<><strong className="mr-auto text-sm">Выбрано {picked.length} · БТ {picked.filter(p=>p.group==="БТ").length} · ХТ {picked.filter(p=>p.group==="ХТ").length}</strong>
+      <Button onClick={onClose}>Закрыть</Button>
+      <Button variant="primary" loading={busy} disabled={!picked.length||!form.director.trim()||!form.forester.trim()||!form.until||!form.issued} onClick={download}>Скачать XLSX</Button></>}>
+    {error&&<p role="alert" className="text-error mb-2">{error}</p>}
+    {!data&&!error&&"Загрузка…"}
+    {data&&<div className="space-y-3 text-sm">
+      <p><b>{data.org} · {data.forest}</b> — активные делянки без акта. Формирование заявления не продлевает сроки.</p>
+      {!!data.excluded&&<p>Не показано вне подтверждённых границ лесхоза или лесничества: {data.excluded}.</p>}
+      <div className="grid gap-2 md:grid-cols-3">
+        <input className={field} placeholder="Квартал, выдел, лесосека, билет" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select className={field} aria-label="Лесничество" value={forest} onChange={e=>setForest(e.target.value)}><option value="">Все доступные лесничества</option><option>{data.forest}</option></select>
+        <select className={field} aria-label="Хозсекция" value={group} onChange={e=>setGroup(e.target.value)}><option value="">Все хозсекции</option><option value="БТ">Бюджет</option><option value="ХТ">Хозрасчёт</option></select>
+      </div>
+      <div className="flex gap-2 items-center flex-wrap">
+        <Button onClick={()=>setSelected([...new Set([...selected,...rows.filter(p=>p.group).map(p=>p.id)])])}>Выбрать результаты ({rows.filter(p=>p.group).length})</Button>
+        <Button onClick={()=>setSelected([])}>Снять выбор</Button>
+        <span>Без хозсекции выбор недоступен. Прочерк означает неполные данные.</span>
+      </div>
+      <div className="overflow-auto border border-border rounded max-h-72">
+        <table className="w-full text-left text-xs"><thead className="sticky top-0 bg-surface"><tr>{["Билет","Кв. / выд. / лесосека","Тип","Заготовка до","Вывозка до","Остаток, м³","Га","Отсрочек"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
+        <tbody>{rows.map(p=><tr key={p.id} className={"border-t border-border "+(selected.includes(p.id)?"bg-mint-soft":"")}>
+          <td className="p-2"><label><input type="checkbox" disabled={!p.group} checked={selected.includes(p.id)} onChange={e=>setSelected(e.target.checked?[...selected,p.id]:selected.filter(id=>id!==p.id))}/> {p.ticket||p.nazvanie||"Без номера"}</label></td>
+          <td>{p.lines.map(l=><div key={l.item}>{l.q||"—"} / {l.v||"—"} / {l.cut||"—"}</div>)}</td>
+          <td>{p.group||"Не указан"}</td><td>{p.harvest||"—"}</td><td>{p.transport||"—"}</td>
+          <td title="Деловая / дрова / хворост">{sum(p.lines.flatMap(l=>l.rest))}<div>{[0,1,2].map(i=>sum(p.lines.map(l=>l.rest[i]))).join(" / ")}</div></td>
+          <td>{sum(p.lines.map(l=>l.area))}</td><td>{p.previous}</td></tr>)}</tbody></table>
+        {!rows.length&&<p className="p-3">Нет подходящих делянок</p>}
+      </div>
+      <p>Остаток по МДО и учёту заготовки. Под итогом — деловая / дрова / хворост. Проверьте вывозку отдельно.</p>
+      <div className="grid gap-3 md:grid-cols-3">
+        {[["issued","Дата заявления"],["until","Отсрочка до"],["other","ХТ до (если отличается)"],["director","Директор, ФИО"],["forester","Лесничий, ФИО"]].map(([k,label],i)=>
+          <label key={k}>{label}<input maxLength={100} className={field} type={i<3?"date":"text"} value={form[k]} onChange={change(k)}/></label>)}
+      </div>
+      {!!warnings.length&&<div className="rounded bg-amber-50 text-amber-900 p-3"><b>Проверьте перед скачиванием</b>{warnings.map(p=><p key={p.id}>{p.ticket||p.nazvanie} — {p.warnings.join("; ")}</p>)}<p>Неполные итоги не рассчитываются.</p></div>}
+    </div>}
+  </Modal>;
+}
