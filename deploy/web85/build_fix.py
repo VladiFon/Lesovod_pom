@@ -1,0 +1,113 @@
+from pathlib import Path
+import shutil, subprocess, sys, tempfile, json, sqlite3, os
+import patch as u
+from patch import digest,need
+V='b429f0631d29c173574f422662670ba88fa76d60'
+B='64fab7cf9e2dc82820ea431c0cef412081ba140a'
+P=Path(os.getenv('OUT_DIR','package')).resolve()
+P.mkdir()
+src=Path(__file__).parent
+u.P=P
+def git(*args):
+    return subprocess.check_output(['git',*args])
+def put(f,n):
+    dst=P/n
+    dst.parent.mkdir(exist_ok=True,parents=True)
+    shutil.copyfile(f,dst)
+put(src/'patch.py','update.py')
+put(src/'FIX2.txt','README_OBNOVLENIE.txt')
+old={}
+for n in git('ls-tree','-r','--name-only',B,'backend/app','backend/legacy','backend/requirements.txt','frontend/public/vendor','frontend/public/abris_tool.html','frontend/public/guide/index.html').decode().splitlines():
+    if n.endswith('.json'):continue
+    b=git('show',B+':'+n)
+    variants=[b]
+    if n.endswith(('.py','.html','.js','.txt')):
+        variants=[b.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')]
+        if n.endswith(('config.py','key_test.py','secrets_store.py')):variants.append(b)
+    old[n.replace('frontend/public','frontend/dist')]=[u.hashlib.sha256(x).hexdigest() for x in variants]
+old['frontend/dist/index.html']=['c8a4f3cf695c971e28042c9758b70b828b279aee7b3fc7fb5c3bb151c98fe2b7']
+(P/'baseline.json').write_text(json.dumps(old,indent=1))
+names=git('diff','--name-only',B,V,'--','backend/app','backend/legacy').decode().splitlines()
+need(len(names)==5,'backend')
+for n in names:
+    dst=P/'site'/n
+    dst.parent.mkdir(parents=True,exist_ok=True)
+    dst.write_bytes(git('show',V+':'+n))
+dist=Path(os.getenv('DIST_DIR','frontend/dist'))
+need(digest(dist/'assets/index-DYEEi5KY.css')=='ea2f6bf7b7fb53649a8b616fd38f4272ee8fd488bd90bee3c07c491d520f614c','CSS')
+js,=list(dist.glob('assets/*.js'))
+for f in (js,dist/'index.html'):
+    need(f.name in (dist/'index.html').read_text(encoding='utf8') or f.name=='index.html','JS')
+    put(f,'site/frontend/dist/'+f.relative_to(dist).as_posix())
+(P/'VERSION.txt').write_text(B+' -> '+V+'\n'+'\n'.join(n for n,h in u.tree(P/'site').items() if h))
+for mode in ['check','install','return']:
+    (P/(mode.upper()+'.bat')).write_bytes((r'''@echo off
+setlocal DisableDelayedExpansion
+chcp 65001 >nul
+set "ROOT="
+set /p "ROOT=Server folder (full path): "
+set "ROOT=%ROOT:"=%"
+if not defined ROOT goto end
+py -3.12 -I -B -X utf8 "%~dp0update.py" MODE "%ROOT%\."
+if errorlevel 1 echo STOP
+:end
+pause
+''').replace('MODE',mode).replace('\n','\r\n').encode())
+(P/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(P).items()) if h),encoding='utf8')
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)/'test';root.mkdir()
+    db=Path('test.db')
+    c=sqlite3.connect(root/db)
+    c.execute('create table delyanka(id integer)')
+    c.close()
+    dest=root.with_name('before')
+    (root/'photo').write_bytes(b'test')
+    original=u.backup(root,dest,db)
+    for f in (P/'site').rglob('*'):
+        if f.is_dir(): (root/f.relative_to(P/'site')).mkdir(exist_ok=True,parents=True)
+    u.apply(root)
+    need((root/'photo').read_bytes()==b'test','photo')
+    (dest/'photo').write_bytes(b'bad')
+    try:u.revert(root,dest,original)
+    except RuntimeError:pass
+    else:raise AssertionError()
+    (dest/'photo').write_bytes(b'test')
+    u.revert(root,dest,original)
+    print('OK',len(old))
+# Проверка BAT в отдельной копии с искусственным набором ресурсов.
+if sys.platform=='win32':
+    with tempfile.TemporaryDirectory() as temp:
+        tmp=Path(temp)
+        root=tmp/'Lesovod'
+        trial=tmp/'trial'
+        shutil.copytree(P,trial)
+        for n,hashes in old.items():
+            f=root/n
+            f.parent.mkdir(parents=True,exist_ok=True)
+            if n=='frontend/dist/index.html':
+                f.write_bytes(b'test')
+                continue
+            b=git('show',B+':'+n.replace('frontend/dist','frontend/public'))
+            if u.hashlib.sha256(b).hexdigest() not in hashes:
+                b=b.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
+            f.write_bytes(b)
+        (root/'frontend/dist/assets').mkdir()
+        (root/'deploy').mkdir()
+        (root/'deploy/.env').write_text(''.join('LESOVOD_'+k+'='+str(root)+'\n' for k in ['APP_DIR','RESOURCE_DIR','STORAGE_DIR'])+'LESOVOD_DB_PATH='+str(root/'test.db'))
+        c=sqlite3.connect(root/'test.db')
+        c.execute('create table delyanka(id integer)')
+        c.close()
+        subprocess.run([sys.executable,'-m','venv','--system-site-packages','--without-pip',root/'backend/venv'],check=True)
+        old['frontend/dist/index.html']=[digest(root/'frontend/dist/index.html')]
+        (trial/'baseline.json').write_text(json.dumps(old))
+        script=trial/'update.py'
+        script.write_text(script.read_text(encoding='utf8').replace('58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f',u.hashlib.sha256(b'').hexdigest()),encoding='utf8')
+        (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
+        before=u.tree(root)
+        for mode,confirm in [('CHECK',''),('INSTALL','INSTALL85'),('RETURN','RETURN85')]:
+            result=subprocess.run(['cmd','/d','/c',mode+'.bat'],cwd=trial,input=f'{root}\n{confirm}\n\n'.encode(),stdout=subprocess.PIPE)
+            print(result.stdout.decode('utf8','replace'))
+            need(b'STOP' not in result.stdout,mode)
+            if mode=='INSTALL':
+                need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
+        need(before==u.tree(root),'return')

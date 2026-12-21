@@ -1,4 +1,4 @@
-name: Проверочный ZIP сайта vse85
+name: Два исправления сайта 64fab7c
 on:
   push:
     branches: [codex/web-fixes]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   pack:
-    if: github.event.before == 'a92c771385c937dd0b168a53447c63aa2d94c2c5'
+    if: github.event.before == '4d2ec03731847c42ca73ef058663be0e8fda7029'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -26,11 +26,11 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: python -m pip download --only-binary=":all:" -d wheels "reportlab>=4" "pypdf>=4" pillow charset-normalizer
-      - run: python -B deploy/web85/build.py
+      - run: python -m pip install --only-binary=":all:" reportlab pypdf pillow
+      - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-vse85-b429f06-TEST
+          name: Lesovod-FIX2-b429f06
           path: package/
           if-no-files-found: error
           retention-days: 14
