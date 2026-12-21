@@ -1,0 +1,36 @@
+name: Проверочный ZIP сайта vse85
+on:
+  push:
+    branches: [codex/web-fixes]
+    paths: [.github/workflows/web85-package.yml]
+permissions:
+  contents: read
+jobs:
+  pack:
+    if: github.event.before == 'b429f0631d29c173574f422662670ba88fa76d60'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git diff --exit-code b429f0631d29c173574f422662670ba88fa76d60 HEAD -- frontend backend
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: python -m pip download --only-binary=:all: -d wheels "reportlab>=4" "pypdf>=4" pillow charset-normalizer
+      - run: python -B deploy/web85/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lesovod-vse85-b429f06-TEST
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
