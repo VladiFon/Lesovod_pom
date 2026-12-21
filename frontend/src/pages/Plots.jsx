@@ -1729,7 +1729,7 @@ export default function Plots() {
                     <div className="font-mono text-[10.5px] text-muted-2 mt-0.5 truncate">
                       {d.n_items} {pluralizeVydel(d.n_items)}
                       {d.kategorii ? ` · ${d.kategorii}` : ""}
-                      {d.hoz_sekciya ? ` ? ${d.hoz_sekciya}` : ""}
+                      {d.hoz_sekciya ? ` · ${d.hoz_sekciya}` : ""}
                     </div>
                     {d.storonnyaya && (
                       <div className="font-mono text-[10.5px] text-oak font-semibold mt-0.5 truncate">

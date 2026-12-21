@@ -234,7 +234,10 @@ def update_delyanka(delyanka_id: int, fields: Dict[str, Any],
     d, _ = delyanka.get_delyanka_full(conn, delyanka_id)
     if d is None:
         raise HTTPException(404, "Делянка не найдена")
-    delyanka.update_delyanka_fields(conn, delyanka_id, **fields)
+    try:
+        delyanka.update_delyanka_fields(conn, delyanka_id, **fields)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     webext.touch_updated_by(conn, "delyanka", delyanka_id, user["login"])
     return {"ok": True}
 

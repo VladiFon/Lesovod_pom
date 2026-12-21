@@ -142,6 +142,8 @@ def pravka(zid: int, body: PravkaIn, conn=Depends(get_conn), _u=Depends(require_
 def na_bumage(zid: int, body: BumagaIn, conn=Depends(get_conn), _u=Depends(require_permission(PRAVO))):
     try:
         return _otvet(kn.otmetit_na_bumage(conn, zid, body.grafy))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except KeyError:
         raise HTTPException(404, "Строка книги не найдена")
 

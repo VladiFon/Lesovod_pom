@@ -7,8 +7,23 @@ const C = {
   moss: "#edf5ee", mossLine: "#cfe5d3", sun: "#fff8e8", sunLine: "#ecdca8", danger: "#b34d4d",
 };
 
-const CHAST_1 = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16];
-const CHAST_2 = [1,2,3,4,5,6,17,18,19,20,21,22,23];
+// Графа 1 — номер записи, хранится отдельно от grafy.
+const CHAST_1 = Array.from({ length: 18 }, (_, i) => i + 2);
+const CHAST_2 = Array.from({ length: 10 }, (_, i) => i + 20);
+
+function pokazat(value) {
+  if (value == null || String(value).trim() === "") return "—";
+  return /[?]{2,}|�|^[?]/.test(value) ? "Неизвестное значение (проверьте оригинал)" : value;
+}
+
+function Sverka({ row }) {
+  return (
+    <div style={{ fontSize: 13, marginTop: 5 }}>
+      {row.grafa && `Графа ${row.grafa} (${row.nazvanie}) · в книге «${pokazat(row.v_knige)}», по источнику «${pokazat(row.seychas)}»`}
+      {row.prichina && <div style={{ color: C.danger }}>{row.prichina}</div>}
+    </div>
+  );
+}
 
 const karta = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 16 };
 const btn = { background: "#4f7a57", color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", cursor: "pointer", fontSize: 13, fontWeight: 700 };
@@ -18,7 +33,7 @@ const th = { border: `1px solid ${C.line}`, padding: "4px 6px", background: C.mo
 const td = { border: `1px solid ${C.line}`, padding: "3px 6px", fontSize: 11, verticalAlign: "top" };
 
 function pole(g, grafy, setGrafy, key) {
-  const v = grafy[key] || "";
+  const v = grafy[key] ?? "";
   const shiroko = [2, 3, 5, 23].includes(g.n);
   return (
     <label key={g.n} style={{ fontSize: 12, color: C.muted, minWidth: shiroko ? 260 : 120, flex: shiroko ? "1 1 260px" : "0 1 120px" }}>
@@ -70,7 +85,7 @@ function KnigaTablica({ zapisi, zagolovki, nomera, naPechat, vybrat }) {
             return (
               <tr key={z.id} style={{ background: naBum ? "#fff" : C.sun }}>
                 <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap" }}>{z.nomer}</td>
-                {grafy.map((g) => <td key={g.n} style={td}>{(z.grafy || {})[String(g.n)] || ""}</td>)}
+                {grafy.map((g) => <td key={g.n} style={td}>{pokazat(z.grafy?.[g.n])}</td>)}
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   <button type="button" style={{ ...btn2, padding: "3px 8px", fontSize: 11 }} onClick={() => vybrat(z)}>Открыть</button>{" "}
                   <button type="button" style={{ ...btn2, padding: "3px 8px", fontSize: 11 }} onClick={() => naPechat(z.id)}>На бумаге</button>
@@ -125,14 +140,14 @@ function ChtoVpisat({ d, kniga, vseRubki, setVseRubki, reload, oshibka, otkryt }
     }
   }, [d.novye, reload, toast, oshibka]);
 
-  const pusto = !d.novye.length && !d.dopisat.length && !d.rashozhdeniya.length && !d.na_bumagu.length;
+  const pusto = !d.novye.length && !d.dopisat.length && !d.rashozhdeniya.length && !d.na_bumagu.length && !d.proverit?.length;
 
   return (
     <>
       <div style={{ ...karta, background: C.moss, borderColor: "#cfe5d3", fontSize: 13 }}>
         Следующий номер в книге: <b>{d.sleduyushchiy_nomer}</b>. Год записи берётся по документу-основанию:
-        для делянки — по лесорубочному билету (дата акта), дате акта/справки; для списания ЛК — по дате акта/мероприятия.
-        Записи с годом раньше {d.s_goda} сюда не попадают.
+        для делянки — по дате билета, затем акта или справки. Для списания ЛК — по дате акта или мероприятия.
+        Новые строки до {d.s_goda} года показаны отдельно. С источниками сверяются графы 2–10, 14 и 20–22. Остальные графы, кроме номера, заполняются вручную.
       </div>
 
       {d.skryto_po_godu?.length > 0 && (
@@ -228,12 +243,23 @@ function ChtoVpisat({ d, kniga, vseRubki, setVseRubki, reload, oshibka, otkryt }
         );
       })()}
 
+      {!!d.proverit?.length && (
+        <div style={{ ...karta, background: C.sun }}>
+          <b>Требуют проверки ({d.proverit.length})</b>
+          {d.proverit.map((x) => (
+            <div key={`${x.id}-${x.grafa}`} style={{ marginTop: 10 }}>
+              Запись №{x.nomer}{" "}
+              <button type="button" style={btn2} onClick={() => otkryt({ id: x.id })}>Открыть</button>
+              <Sverka row={x} />
+            </div>
+          ))}
+        </div>
+      )}
       {d.rashozhdeniya.length > 0 && (
         <div style={karta}>
-          <b>Расхождения с текущей таксацией/данными ({d.rashozhdeniya.length})</b>
+          <b>Расхождения с источниками записи ({d.rashozhdeniya.length})</b>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
-            Запись книги сохранена и не перезаписывается автоматически. Если таксация обновилась, проверьте расхождение
-            и при необходимости исправьте запись вручную.
+            Сравниваем с документами и версией таксации записи. Если версия не указана, используем активную. Книга не изменяется.
           </div>
           <div className="flex flex-col" style={{ gap: 8, marginTop: 10 }}>
             {d.rashozhdeniya.map((x, i) => {
@@ -245,7 +271,7 @@ function ChtoVpisat({ d, kniga, vseRubki, setVseRubki, reload, oshibka, otkryt }
                   Запись №{x.nomer}{mesto ? ` — ${mesto}` : ""}
                   {x.taksaciya_versiya ? <span style={{ color: C.muted }}> · версия таксации записи: {x.taksaciya_versiya}</span> : ""}
                   <div style={{ fontSize: 12, color: C.muted }}>
-                    Графа {x.grafa} ({x.nazvanie}): в книге «{x.v_knige}», сейчас «{x.seychas}»
+                    <Sverka row={x} />
                   </div>
                 </div>
                 <button type="button" style={btn2} onClick={() => otkryt(rec || { id: x.id })}>Открыть</button>
@@ -344,7 +370,11 @@ export default function KnigaLvlr() {
 
   const otkryt = useCallback((z) => {
     if (!z || !z.id) return;
-    const full = kniga.find((x) => x.id === z.id) || z;
+    const full = z.grafy ? z : kniga.find((x) => x.id === z.id);
+    if (!full) {
+      toast.show({ tone: "danger", title: "Запись недоступна. Обновите книгу." });
+      return;
+    }
     setRed(full);
     setGrafy({ ...(full.grafy || {}) });
     setPrimechanie(full.primechanie || "");
@@ -355,13 +385,13 @@ export default function KnigaLvlr() {
     setRazvorot(full.razvorot != null ? String(full.razvorot) : "");
     setStroka(full.stroka != null ? String(full.stroka) : "");
     setTab("vpisat");
-  }, [kniga]);
+  }, [kniga, toast]);
 
   const sohranit = useCallback(async (markPaper = false) => {
     try {
       setBusy(true);
       const body = red?.id
-        ? { grafy, primechanie: primechanie || null, uchastok_id: uchastokId === "" ? null : Number(uchastokId), menyat_uchastok: true }
+        ? { grafy: Object.fromEntries(Object.entries(grafy).filter(([k, v]) => v !== red.grafy[k])), primechanie: primechanie || null, uchastok_id: uchastokId === "" ? null : Number(uchastokId), menyat_uchastok: uchastokId !== String(red.uchastok_id ?? "") }
         : { grafy, god: god === "" ? null : Number(god), uchastok_id: uchastokId === "" ? null : Number(uchastokId), delyanka_id: delyankaId === "" ? null : Number(delyankaId) };
       let r;
       if (red?.id) {
@@ -372,7 +402,8 @@ export default function KnigaLvlr() {
         toast.show({ tone: "success", title: `Запись №${r.nomer || ""} создана` });
       }
       if (markPaper && r?.id) {
-        try { await api.post(`/kniga-lvlr/${r.id}/na-bumage`, {}); } catch {}
+        try { await api.post(`/kniga-lvlr/${r.id}/na-bumage`, {}); }
+        catch (e) { oshibka("Запись сохранена, но отметка на бумаге не поставлена")(e); }
       }
       await reload();
       if (r?.id) {
@@ -482,7 +513,7 @@ export default function KnigaLvlr() {
               <button type="button" style={btn} onClick={() => { nachatNovuyu(); setTab("vpisat"); }}>Новая запись</button>
             </div>
           </div>
-          <KnigaTablica zapisi={kniga} zagolovki={zagolovki} nomera={[...CHAST_1, 17,18,19,20,21,22,23].filter((v,i,a)=>a.indexOf(v)===i)} naPechat={naBumage} vybrat={otkryt} />
+          <KnigaTablica zapisi={kniga} zagolovki={zagolovki} nomera={[...CHAST_1, ...CHAST_2]} naPechat={naBumage} vybrat={otkryt} />
         </div>
       )}
 
@@ -496,6 +527,14 @@ export default function KnigaLvlr() {
             </div>
           </div>
 
+          {red?.id && (
+            <div style={{ marginTop: 12, padding: 10, background: C.moss }}>
+              <b>Сверка записи №{red.nomer}</b> · {red.taksaciya_versiya || "Версия не указана"}
+              {[...(vpisat?.rashozhdeniya || []), ...(vpisat?.proverit || []), ...(vpisat?.dopisat || [])]
+                .filter((x) => x.id === red.id)
+                .map((x) => <Sverka key={x.grafa ?? "format"} row={x} />)}
+            </div>
+          )}
           <div className="flex flex-wrap" style={{ gap: 10, marginTop: 10 }}>
             <label style={{ fontSize: 12, color: C.muted }}>Номер<br />
               <input value={nomer} onChange={(e) => setNomer(e.target.value)} placeholder="авто" disabled={!!red?.id} style={{ width: 100, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 8px", background: red?.id ? "#f3f5f2" : "#fff" }} />
@@ -521,12 +560,12 @@ export default function KnigaLvlr() {
           </div>
 
           <div style={{ marginTop: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 1 (графы 1–16)</div>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 1 (графы 2–19)</div>
             {gruppa(CHAST_1, grafy, zagolovki, setGrafy)}
           </div>
           <div style={{ marginTop: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 2 (графы 17–23)</div>
-            {gruppa(CHAST_2.filter((n) => n > 6), grafy, zagolovki, setGrafy)}
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Часть 2 (графы 20–29)</div>
+            {gruppa(CHAST_2, grafy, zagolovki, setGrafy)}
           </div>
           <div style={{ marginTop: 14 }}>
             <label style={{ fontSize: 12, color: C.muted, display: "block" }}>Примечание<br />
@@ -535,9 +574,9 @@ export default function KnigaLvlr() {
           </div>
 
           <div className="flex flex-wrap" style={{ gap: 8, marginTop: 12 }}>
-            <button type="button" disabled={busy} onClick={() => sohranit(false)} style={btn}>Сохранить</button>
-            <button type="button" disabled={busy} onClick={() => sohranit(true)} style={btn2}>Сохранить и отметить «на бумаге»</button>
-            {red?.id && <button type="button" disabled={busy} onClick={() => naBumage(red.id)} style={btn2}>Отметить «на бумаге»</button>}
+            <button type="button" disabled={busy || red?.oshibka_graf} onClick={() => sohranit(false)} style={btn}>Сохранить</button>
+            <button type="button" disabled={busy || red?.oshibka_graf} onClick={() => sohranit(true)} style={btn2}>Сохранить и отметить «на бумаге»</button>
+            {red?.id && <button type="button" disabled={busy || red.oshibka_graf} onClick={() => naBumage(red.id)} style={btn2}>Отметить «на бумаге»</button>}
           </div>
           <div style={{ marginTop: 10, fontSize: 12, color: C.muted }}>
             Подсказка: год берётся по документу-основанию. Поле «Год» можно задать вручную (например, для старых записей 2025 года).
