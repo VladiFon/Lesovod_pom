@@ -60,17 +60,85 @@ def volumes(item, balance):
     return limits, rest
 
 
-def catalog(conn):
-    settings = {k: json.loads(v) for k,v in conn.execute(
-        "SELECT klyuch,znachenie FROM kniga_lvlr_nastroyki WHERE klyuch IN ('nazvanie_leshoza','nazvanie_lesnichestva')") if v}
+class Settings(BaseModel):
+    org: str = Field(max_length=200)
+    forest: str = Field(max_length=150)
+    director: str = Field(max_length=100)
+    forester: str = Field(max_length=100)
+
+
+def profile(conn):
     office = legacy_db.get_app_login(conn) or {}
-    forest = kniga_lvlr.nazvanie_lesnichestva(settings.get("nazvanie_lesnichestva") or office.get("lesnichestvo"))
-    org = (settings.get("nazvanie_leshoza") or "").strip()
+    forest = kniga_lvlr.nazvanie_lesnichestva(office.get("lesnichestvo"))
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='request_profile'").fetchone():
+        row = conn.execute("SELECT org, forest, director, forester FROM request_profile WHERE id=1").fetchone()
+        if row:
+            return dict(zip(("org","forest","director","forester"),row))
+    # Первичное заполнение. Сохранённые реквизиты независимы от книги.
+    defaults = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kniga_lvlr_nastroyki'").fetchone():
+        for k,v in conn.execute("SELECT klyuch,znachenie FROM kniga_lvlr_nastroyki WHERE klyuch IN ('nazvanie_leshoza','nazvanie_lesnichestva')"):
+            try:
+                val = json.loads(v)
+                if isinstance(val,str):
+                    defaults[k] = val.strip()
+            except (TypeError,ValueError):
+                pass
+    return dict(org=defaults.get("nazvanie_leshoza",""),
+                forest=forest or defaults.get("nazvanie_lesnichestva",""),
+                forester=office.get("fio") or "", director="")
+
+
+def choices(conn):
+    own=norm(kniga_lvlr.nazvanie_lesnichestva((legacy_db.get_app_login(conn) or {}).get("lesnichestvo")))
+    pairs=set()
+    for org,forest in conn.execute("SELECT DISTINCT lesxoz,lesnichestvo FROM delyanka_item WHERE trim(lesxoz)<>'' AND trim(lesnichestvo)<>''"):
+        forest=kniga_lvlr.nazvanie_lesnichestva(forest)
+        if forest and (not own or norm(forest)==own):
+            pairs.add((org.strip(),forest))
+    return sorted(pairs)
+
+
+@router.get('/requests/settings')
+def settings(conn=Depends(get_conn),user=ACCESS):
+    current=profile(conn)
+    admin=user['role']=='admin'
+    pairs=choices(conn) if admin else []
+    if not current['org'] and len(pairs)==1:
+        current['org'],current['forest']=pairs[0]
+    return dict(values=current, choices=pairs, admin=admin)
+
+
+@router.put('/requests/settings')
+def save_settings(body:Settings,conn=Depends(get_conn),user=ACCESS):
+    values={k:v.strip() for k,v in body.model_dump().items()}
+    if any(not v or any(ord(ch)<32 for ch in v) for v in values.values()):
+        raise HTTPException(422,"Заполните все четыре поля без переносов строк.")
+    current=profile(conn)
+    pair=(values['org'],values['forest'])
+    if user['role']!='admin' and pair!=(current['org'],current['forest']):
+        raise HTTPException(403,"Лесхоз и лесничество задаёт администратор.")
+    if pair not in choices(conn):
+        raise HTTPException(422,"Выберите лесхоз и лесничество из списка делянок.")
+    conn.execute("""CREATE TABLE IF NOT EXISTS request_profile(
+        id INTEGER PRIMARY KEY CHECK(id=1),org TEXT NOT NULL,forest TEXT NOT NULL,
+        director TEXT NOT NULL,forester TEXT NOT NULL)""")
+    conn.execute("""INSERT INTO request_profile VALUES(1,:org,:forest,:director,:forester)
+        ON CONFLICT(id) DO UPDATE SET org=:org,forest=:forest,director=:director,forester=:forester""",values)
+    conn.commit()
+    return values
+
+
+def catalog(conn):
+    current=profile(conn)
+    office=legacy_db.get_app_login(conn) or {}
+    forest=kniga_lvlr.nazvanie_lesnichestva(current['forest'])
+    org=current['org']
     if not forest or not org:
-        raise HTTPException(409, "Заполните лесхоз и лесничество в настройках книги ЛВ и ЛР.")
+        raise HTTPException(409, "Откройте «Настройки заявления» и выберите лесхоз и лесничество.")
     own = norm(kniga_lvlr.nazvanie_lesnichestva(office.get("lesnichestvo")))
     if own and norm(forest) != own:
-        raise HTTPException(409, "Лесничества в настройках книги и лесничего различаются.")
+        raise HTTPException(409, "Проверьте лесничество в настройках заявления и профиле лесничего.")
     cur = conn.execute("""SELECT id,status,nazvanie,hoz_sekciya,nomer_lesorubochnogo_bileta AS ticket,
         data_lesorubochnogo_bileta AS issued,srok_okonchaniya_zagotovki AS harvest,
         srok_okonchaniya_vyvozki AS transport FROM delyanka WHERE status='активна' AND coalesce(kniga_lvlr_mesto,'')!='chuzhaya' ORDER BY id""")
@@ -114,7 +182,7 @@ def catalog(conn):
             absent += [label for label,v in zip(['деловая','дрова','хворост'],limits) if v is None]
             if absent:
                 p["warnings"].append(f"Строка {len(p['lines'])} — нет данных: "+", ".join(absent))
-    return dict(org=org,forest=forest,forester=office.get("fio") if own else "",plots=selected,
+    return dict(org=org,forest=forest,forester=current["forester"],director=current["director"],plots=selected,
                 excluded=excluded)
 
 

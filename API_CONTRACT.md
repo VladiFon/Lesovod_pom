@@ -88,3 +88,5 @@ GET `/api/kniga-lvlr/chto-vpisat` возвращает отличия в `rashoz
 
 ### Заявления на отсрочку (веб)
 При праве inspection.edit GET /api/otsrochka/requests/list выдаёт доступные активные делянки без акта и fingerprint списка. POST /api/otsrochka/requests/export принимает fingerprint, ids, issued, until, необязательный other (срок ХТ), director и forester. Даты в формате ГГГГ-ММ-ДД. Возвращает XLSX или 409 при изменении списка. Повторное формирование того же снимка одним пользователем не дублирует запись otsrochka_requests. POST /api/otsrochka по-прежнему используется отдельно для согласованных отсрочек.
+
+GET и PUT /api/otsrochka/requests/settings — чтение и сохранение общих реквизитов org, forest, director, forester. Доступ inspection.edit. Изменение пары лесхоз/лесничество доступно только администратору.

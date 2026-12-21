@@ -102,3 +102,19 @@ class Applications(unittest.TestCase):
         item={'mdo_raw_json':json.dumps({'poroda_volumes':{'Е':dict(krupnaya=10,srednyaya=0,melkaya=0,drovyanaya=2)}})}
         limits,rest=volumes(item,{'Е':{'KR':dict(limit=10,fakt=1,fakt_egais=3),'DROVA':dict(limit=2,fakt=1),'HVOROST':dict(limit=4,fakt=3)}})
         self.assertEqual((limits,rest),([10,2,4],[7,1,1]))
+
+    def test_profile(self):
+        self.c.execute('DELETE FROM kniga_lvlr_nastroyki')
+        self.c.commit()
+        url=self.url+'settings'
+        values=dict(org='Учебный',forest='Тестовое',director='Директор',forester='Лесничий')
+        self.assertIn(['Учебный','Тестовое'],self.client.get(url).json()['choices'])
+        self.assertEqual(self.client.put(url,json={**values,'org':'XXX'}).status_code,422)
+        self.assertEqual(self.client.put(url,json=values).status_code,200)
+        self.assertEqual(self.client.get(url).json()['values'],values)
+        data=self.client.get(self.url+'list').json()
+        self.assertEqual([x['id'] for x in data['plots']],[1,2,3])
+        self.assertEqual(self.send([1],fingerprint=data['fingerprint']).status_code,200)
+        self.assertEqual(self.c.execute('select count(*) from kniga_lvlr_nastroyki').fetchone()[0],0)
+        app.dependency_overrides[get_current_user]=lambda:{"role":"lesovod","login":"test"}
+        self.assertEqual(self.client.put(url,json={**values,'org':'Другой'}).status_code,403)

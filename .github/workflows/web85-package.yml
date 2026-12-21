@@ -8,7 +8,7 @@ permissions:
   actions: read
 jobs:
   pack:
-    if: github.event.before == 'fa563acfe94f327728122ba012e49b2afbda7d52'
+    if: github.event.before == '8bfccb4bb56459b448a1531cc7f03ab81bff74fc'
     runs-on: windows-2022
     timeout-minutes: 15
     env:
@@ -36,13 +36,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50781242032
-          name: Lesovod-Web-Offline-b429f06
+          run-id: 50792095850
+          name: Lesovod-Otsrochki-Win
           path: prior
       - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-Otsrochki-Win
+          name: Lesovod-Request-Settings
           path: package/
           include-hidden-files: true
           if-no-files-found: error

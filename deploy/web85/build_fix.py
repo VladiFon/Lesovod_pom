@@ -43,10 +43,17 @@ for n in names:
     dst.write_bytes(git('show',V+':'+n))
 dist=Path(os.getenv('DIST_DIR','frontend/dist'))
 css,=list(dist.glob('assets/*.css'))
+previous=Path('prior/site')
+prior_files={f.relative_to(previous).as_posix():digest(f) for f in previous.rglob('*') if f.is_file()}
+need(prior_files['backend/app/requests_xlsx.py']==u.hashlib.sha256(git('show','8bfccb4:backend/app/requests_xlsx.py')).hexdigest(),'prior')
+(P/'previous.json').write_text(json.dumps(prior_files))
+
 js,=list(dist.glob('assets/*.js'))
 for f in (js,css,dist/'index.html'):
     need(f.name in (dist/'index.html').read_text(encoding='utf8') or f.name=='index.html','JS')
-    put(f,'site/frontend/dist/'+f.relative_to(dist).as_posix())
+    n='frontend/dist/'+f.relative_to(dist).as_posix()
+    if n not in prior_files or digest(f)!=prior_files[n]:
+        put(f,'site/'+n)
 (P/'VERSION.txt').write_text(B+' -> '+V+'\n'+'\n'.join(n for n,h in u.tree(P/'site').items() if h))
 for mode in ['check','install','return']:
     (P/(mode.upper()+'.bat')).write_bytes((r'''@echo off
@@ -114,15 +121,7 @@ if sys.platform=='win32':
         script.write_text(script.read_text(encoding='utf8').replace('58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f',u.hashlib.sha256(b'').hexdigest()),encoding='utf8')
         (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
         previous=Path('prior/site')
-        previous_index=previous/'frontend/dist/index.html'
-        need(digest(previous_index)=='4cdbead78d4e3f42db327a6d4e43a7a850d89cf8d398e178e8f4c62a7bdf4c6b','previous index')
-        for f in (previous/'backend').rglob('*.py'):
-            need(digest(f)==digest(P/'site'/f.relative_to(previous)),'previous backend')
         shutil.copytree(previous,root,dirs_exist_ok=True)
-        js_old=root/'frontend/dist/assets/index-BoY2Bygo.js'
-        check_sum=u.hashlib.sha256(('frontend/dist/assets/index-BoY2Bygo.js '+digest(js_old)).encode()).hexdigest()
-        script.write_text(script.read_text(encoding='utf8').replace('bf70bf1372de393be7474f33d0360775089843656c8fada804da1afe09da5bf2',check_sum),encoding='utf8')
-        (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
         marker=root/'backend/app/bots/__init__.py'
         marker.write_bytes(b'x')
         import importlib.util
@@ -164,7 +163,7 @@ if sys.platform=='win32':
             need(b'STOP' not in result.stdout and ('Код и интерфейс совпадают' if mode=='CHECK' else 'Пробная миграция SQLite прошла' if mode=='INSTALL' else 'Прежний каталог восстановлен').encode() in result.stdout,mode)
             if mode=='INSTALL':
                 need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
-                saved=root.with_name('Lesovod.beforeRequests')
+                saved=root.with_name('Lesovod.beforeRequestSettings')
                 need(u.tree(saved)==before,'backup')
                 for f in data.iterdir():
                     need(digest(f)==before[f.relative_to(root).as_posix()],'attachments')

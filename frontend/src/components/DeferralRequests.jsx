@@ -13,12 +13,30 @@ export default function DeferralRequests({onClose}) {
   const [group,setGroup]=useState(""), [forest,setForest]=useState("");
   const [busy,setBusy]=useState(false), lock=useRef(false);
   const [form,setForm]=useState({issued:today(),until:"",other:"",director:"",forester:""});
+  const [config,setConfig]=useState(null), [editing,setEditing]=useState(false);
+  const [draft,setDraft]=useState({});
+  const load=async()=>{
+    const d=await api.get("/otsrochka/requests/list");
+    setData(d);
+    setForm(f=>({...f,forester:d.forester||"",director:d.director||""}));
+    setSelected([]);setForest("");setEditing(false);
+  };
   useEffect(()=>{
-    api.get("/otsrochka/requests/list").then(d=>{
-      setData(d);
-      setForm(f=>({...f,forester:d.forester||""}));
-    }).catch(e=>setError(e.message));
+    api.get("/otsrochka/requests/settings").then(c=>{
+      setConfig(c);setDraft(c.values);
+      if(Object.values(c.values).some(v=>!v))setEditing(true);
+      else return load();
+    }).catch(e=>{setError(e.message);setEditing(true);});
   },[]);
+  const save=async()=>{
+    setBusy(true);setError("");
+    try{
+      const values=await api.put("/otsrochka/requests/settings",draft);
+      setConfig({...config,values});
+      await load();
+    }catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  };
   const plots=data?.plots||[];
   const rows=plots.filter(p=>(!group||group===p.group)&&(!forest||forest===data.forest)&&
     query.trim().toLowerCase().split(/\s+/).every(q=>[p.ticket,p.nazvanie,...p.lines.flatMap(l=>[l.q,l.v,l.cut])].some(v=>String(v??"").toLowerCase().includes(q))));
@@ -49,12 +67,30 @@ export default function DeferralRequests({onClose}) {
     finally{setBusy(false);lock.current=false;}
   };
   return <Modal open title="Заявки на отсрочку" size="xl" onClose={onClose}
-    footer={<><strong className="mr-auto text-sm">Выбрано {picked.length} · БТ {picked.filter(p=>p.group==="БТ").length} · ХТ {picked.filter(p=>p.group==="ХТ").length}</strong>
+    footer={editing ? <Button onClick={onClose}>Закрыть</Button> : <><strong className="mr-auto text-sm">Выбрано {picked.length} · БТ {picked.filter(p=>p.group==="БТ").length} · ХТ {picked.filter(p=>p.group==="ХТ").length}</strong>
       <Button onClick={onClose}>Закрыть</Button>
       <Button variant="primary" loading={busy} disabled={!picked.length||!form.director.trim()||!form.forester.trim()||!form.until||!form.issued} onClick={download}>Скачать XLSX</Button></>}>
     {error&&<p role="alert" className="text-error mb-2">{error}</p>}
-    {!data&&!error&&"Загрузка…"}
-    {data&&<div className="space-y-3 text-sm">
+    {!data&&!error&&!editing&&"Загрузка…"}
+    {config&&editing&&<div className="space-y-4 text-sm">
+      <strong>Настройки заявления</strong>
+      <p>Общие реквизиты для последующих заявлений. Сохранение сбросит выбор делянок.</p>
+      {!config.admin&&<p>Лесхоз и лесничество выбирает администратор. Вы можете изменить подписантов.</p>}
+      <div className="grid gap-3 md:grid-cols-2">
+        <label>Лесхоз<select className={field} disabled={!config.admin} value={draft.org} onChange={e=>setDraft({...draft,org:e.target.value,forest:""})}>
+          <option value="">Выберите лесхоз</option>{[...new Set(config.admin?config.choices.map(a=>a[0]):[draft.org])].filter(Boolean).map(x=><option key={x}>{x}</option>)}
+        </select></label>
+        <label>Лесничество<select className={field} disabled={!config.admin} value={draft.forest} onChange={e=>setDraft({...draft,forest:e.target.value})}>
+          <option value="">Выберите лесничество</option>{(config.admin?config.choices.filter(a=>a[0]===draft.org).map(a=>a[1]):[draft.forest]).filter(Boolean).map(x=><option key={x}>{x}</option>)}
+        </select></label>
+        {[["director","Директор, ФИО"],["forester","Лесничий, ФИО"]].map(([k,label])=><label key={k}>{label}<input className={field} maxLength={100} value={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}
+      </div>
+      {config.admin&&!config.choices.length&&<p>Нет делянок с заполненными лесхозом и лесничеством. Проверьте данные МДО и профиль лесничего.</p>}
+      <Button variant="primary" loading={busy} disabled={Object.values(draft).some(v=>!v.trim())} onClick={save}>Сохранить и открыть список</Button>
+      {data&&<Button onClick={()=>{setEditing(false);setError("");}}>Отмена</Button>}
+    </div>}
+    {data&&!editing&&<div className="space-y-3 text-sm">
+      <Button onClick={()=>{setDraft(config.values);setEditing(true);setError("");}}>Настройки заявления</Button>
       <p><b>{data.org} · {data.forest}</b> — активные делянки без акта. Формирование заявления не продлевает сроки.</p>
       {!!data.excluded&&<p>Не показано вне подтверждённых границ лесхоза или лесничества: {data.excluded}.</p>}
       <div className="grid gap-2 md:grid-cols-3">

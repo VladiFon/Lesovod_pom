@@ -36,14 +36,13 @@ def preflight(root, old):
         if f.is_file() and f.suffix.lower() in ('.js','.css'):
             assets.append(f.relative_to(root).as_posix()+' '+digest(f))
     expected='58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f'
-    previous_indexes=['8cff3ccb82be97a15705fbb54fba5da1bafedac9cd01ab9d484e2fb6282267a0',
-                      '4cdbead78d4e3f42db327a6d4e43a7a850d89cf8d398e178e8f4c62a7bdf4c6b']
-    if digest(root/'frontend/dist/index.html') in previous_indexes:
+    previous=json.loads((P/'previous.json').read_text())
+    for name,h in previous.items():
+        need(digest(root/name)==h,'Отличается файл предыдущего обновления '+name)
+        old[name]=[h]
+    assets=[row for row in assets if row.rsplit(' ',1)[0] not in previous]
+    if any(row.startswith('frontend/dist/assets/index-BoY2Bygo.js ') for row in assets):
         expected='bf70bf1372de393be7474f33d0360775089843656c8fada804da1afe09da5bf2'
-        old['frontend/dist/index.html']=previous_indexes
-        for f in (P/'site/backend').rglob('*.py'):
-            if f.name not in ('main.py','requests_xlsx.py'):
-                old[f.relative_to(P/'site').as_posix()]=[digest(f)]
     need(hashlib.sha256('\n'.join(sorted(assets)).encode()).hexdigest()==expected,'Набор JS/CSS изменился после диагностики')
     for name, h in old.items():
         f = root/name
@@ -127,8 +126,8 @@ def apply(root):
 
 def revert(root, dest, original):
     need(tree(dest)==original,'Копия изменилась')
-    saved = root.with_name(root.name+'.failedRequests')
-    need(not saved.exists(),'Уже есть каталог failedRequests')
+    saved = root.with_name(root.name+'.failedRequestSettings')
+    need(not saved.exists(),'Уже есть каталог failedRequestSettings')
     root.rename(saved)
     shutil.copytree(dest,root)
     need(tree(root)==original,'Не удалось проверить возврат')
@@ -144,8 +143,8 @@ def main():
     need(root.parent!=root and not P.is_relative_to(root) and not root.is_relative_to(P) and not str(root).startswith('\\\\'),'Нужен отдельный локальный каталог')
     need(root.name.lower()=='lesovod','Выберите корень Lesovod, не резервную копию')
     regular(root)
-    dest = root.with_name(root.name+'.beforeRequests')
-    record = dest.with_suffix('.beforeRequests.json')
+    dest = root.with_name(root.name+'.beforeRequestSettings')
+    record = dest.with_suffix('.beforeRequestSettings.json')
     if mode=='return':
         regular(dest)
         regular(record)
