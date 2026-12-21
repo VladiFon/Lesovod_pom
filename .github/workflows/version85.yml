@@ -5,9 +5,10 @@ on:
     paths: [.github/workflows/version85.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   diagnostic:
-    if: github.event.before == '69eeff1da3c4514d66a3a7204f7e04abe7604a3c'
+    if: github.event.before == '0be7558b42a924c3df2ecf6583d043e9a963992f'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,10 +18,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -B deploy/web85/check_build.py
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50781242032
+          name: Lesovod-Web-Offline-b429f06
+          path: prior
+      - run: python -B deploy/web85/assets_build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-CHECK-ONLY
+          name: Lesovod-Web-Check
           path: diagnostic/
           retention-days: 30
           if-no-files-found: error
