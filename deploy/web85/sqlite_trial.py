@@ -1,6 +1,14 @@
 """Пробное применение схемы. Работает только с временным файлом."""
 import sqlite3, sys
 from pathlib import Path
+vendor=Path(__file__).resolve().parent/'libs'
+sys.path.insert(0,str(vendor))
+import docx, lxml.etree, typing_extensions, reportlab, pypdf, PIL.Image, openpyxl, xlrd
+for module in (docx,lxml.etree,typing_extensions,reportlab,pypdf,PIL.Image,openpyxl,xlrd):
+    if not Path(module.__file__).resolve().is_relative_to(vendor):
+        raise RuntimeError('Библиотека вне пакета')
+if sys.argv[1:]==['imports']:
+    sys.exit(0)
 work=Path.cwd()
 db=work/'trial.db'
 def guard(event,args):

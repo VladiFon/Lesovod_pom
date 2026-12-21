@@ -101,7 +101,7 @@ def rehearse(root, dest, db, python):
             shutil.copyfile(dest/marker,work/marker)
         env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','PATH','TEMP','TMP','LANG')}
         env.update(LESOVOD_DB_PATH=str(trial),LESOVOD_APP_DIR=folder,LESOVOD_STORAGE_DIR=folder,LESOVOD_RESOURCE_DIR=folder)
-        result=subprocess.run([python,'-I','-B','-X','utf8',P/'sqlite_trial.py'],cwd=work,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=300)
+        result=subprocess.run([python,'-I','-S','-B','-X','utf8',P/'sqlite_trial.py'],cwd=work,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=300)
         need(result.returncode==0,'Не прошла пробная миграция SQLite. Программа не заменена.')
     print('Пробная миграция SQLite прошла дважды на отдельной копии.')
 
@@ -118,8 +118,8 @@ def apply(root):
 
 def revert(root, dest, original):
     need(tree(dest)==original,'Копия изменилась')
-    saved = root.with_name(root.name+'.failedFix2')
-    need(not saved.exists(),'Уже есть каталог failedFix2')
+    saved = root.with_name(root.name+'.failedWebB429')
+    need(not saved.exists(),'Уже есть каталог failedWebB429')
     root.rename(saved)
     shutil.copytree(dest,root)
     need(tree(root)==original,'Не удалось проверить возврат')
@@ -133,10 +133,13 @@ def main():
     mode = sys.argv[1]
     root = Path(sys.argv[2]).resolve()
     need(root.parent!=root and not P.is_relative_to(root) and not root.is_relative_to(P) and not str(root).startswith('\\\\'),'Нужен отдельный локальный каталог')
+    need(root.name.lower()=='lesovod','Выберите корень Lesovod, не резервную копию')
     regular(root)
-    dest = root.with_name(root.name+'.beforeFix2')
-    record = dest.with_suffix('.beforeFix2.json')
+    dest = root.with_name(root.name+'.beforeWebB429')
+    record = dest.with_suffix('.beforeWebB429.json')
     if mode=='return':
+        regular(dest)
+        regular(record)
         original=json.loads(record.read_text(encoding='utf8'))
         need(input('Службы остановлены, новых данных нет. Введите RETURN85: ')=='RETURN85','Отмена')
         revert(root,dest,original)
@@ -146,13 +149,16 @@ def main():
         for name in dirs+names:
             regular(Path(base)/name)
     preflight(root,json.loads((P/'baseline.json').read_text()))
+    need(sys.version_info[:2]==(3,12) and sys.maxsize>2**32,'Нужен Python 3.12 x64')
+    subprocess.run([sys.executable,'-I','-S','-B',P/'sqlite_trial.py','imports'],check=True)
+    print('Автономные библиотеки проверены.')
     if mode=='check':
         print('Код и интерфейс совпадают. Конфигурация и база не проверялись.')
         return
     db = paths(root)
     print('Файлы 64fab7cf и пути проверены. Службы и внешние документы проверьте вручную.')
     if mode=='install':
-        need(not dest.exists() and not record.exists(),'Уже есть резервная копия')
+        need(not os.path.lexists(dest) and not os.path.lexists(record),'Уже есть резервная копия')
         need(input('Стенд проверен, есть отдельная копия, все службы остановлены. Введите INSTALL85: ')=='INSTALL85','Отмена')
         original = backup(root,dest,db)
         with record.open('x',encoding='utf8') as f:
@@ -162,8 +168,8 @@ def main():
         python=root/'backend/venv/Scripts/python.exe'
         need(python.is_file(),'Нет venv')
         subprocess.run([python,'-I','-B','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)'],check=True)
-        subprocess.run([python,'-I','-B','-c','import reportlab,pypdf,PIL'],check=True)
-        rehearse(root,dest,db,python)
+
+        rehearse(root,dest,db,sys.executable)
         need(tree(root)==original==tree(dest),'Изменения во время испытания')
         apply(root)
         print('Файлы заменены. Проверьте запуск по инструкции.')

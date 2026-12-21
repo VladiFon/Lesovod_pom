@@ -21,6 +21,7 @@ def put(f,n):
 put(src/'patch.py','update.py')
 put(src/'sqlite_trial.py','sqlite_trial.py')
 put(src/'FIX2.txt','README_OBNOVLENIE.txt')
+shutil.copytree('offline_libs',P/'libs')
 old={}
 for n in git('ls-tree','-r','--name-only',B,'backend/app','backend/legacy','backend/requirements.txt','frontend/public/vendor','frontend/public/abris_tool.html','frontend/public/guide/index.html').decode().splitlines():
     if n.endswith('.json'):continue
@@ -53,10 +54,12 @@ set "ROOT="
 set /p "ROOT=Server folder (full path): "
 set "ROOT=%ROOT:"=%"
 if not defined ROOT goto end
-py -3.12 -I -B -X utf8 "%~dp0update.py" MODE "%ROOT%\."
-if errorlevel 1 echo STOP
+py -3.12 -I -S -B -X utf8 "%~dp0update.py" MODE "%ROOT%\."
+set "rc=%errorlevel%"
+if not "%rc%"=="0" echo STOP
 :end
 pause
+exit /b %rc%
 ''').replace('MODE',mode).replace('\n','\r\n').encode())
 (P/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(P).items()) if h),encoding='utf8')
 with tempfile.TemporaryDirectory() as tmp:
@@ -102,7 +105,7 @@ if sys.platform=='win32':
         c=sqlite3.connect(root/'test.db')
         c.execute('create table delyanka(id integer primary key, nazvanie text)')
         c.close()
-        subprocess.run([sys.executable,'-m','venv','--system-site-packages','--without-pip',root/'backend/venv'],check=True)
+        subprocess.run([sys.executable,'-m','venv','--without-pip',root/'backend/venv'],check=True)
         old['frontend/dist/index.html']=[digest(root/'frontend/dist/index.html')]
         (trial/'baseline.json').write_text(json.dumps(old))
         script=trial/'update.py'
@@ -125,6 +128,17 @@ if sys.platform=='win32':
         rejected()
         extra.rename(tmp/'outside.py')
         check.preflight(root,old)
+        previous=tmp/'Lesovod.beforeFix2'
+        previous.mkdir()
+        (previous/'sentinel').write_bytes(b'previous')
+        external=tmp/'Lesovod_backup'
+        external.mkdir()
+        (external/'sentinel').write_bytes(b'external')
+        data=root/'storage'
+        data.mkdir()
+        (data/'photo.jpg').write_bytes(os.urandom(2048))
+        (data/'document.docx').write_bytes(os.urandom(4096))
+        subprocess.run([root/'backend/venv/Scripts/python.exe','-I','-c',"import importlib.util; assert importlib.util.find_spec('reportlab') is None"],check=True)
         before=u.tree(root)
         for mode,confirm in [('CHECK',''),('INSTALL','INSTALL85'),('RETURN','RETURN85')]:
             import time
@@ -138,4 +152,14 @@ if sys.platform=='win32':
             need(b'STOP' not in result.stdout and ('Код и интерфейс совпадают' if mode=='CHECK' else 'Пробная миграция SQLite прошла' if mode=='INSTALL' else 'Прежний каталог восстановлен').encode() in result.stdout,mode)
             if mode=='INSTALL':
                 need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
+                saved=root.with_name('Lesovod.beforeWebB429')
+                need(u.tree(saved)==before,'backup')
+                for f in data.iterdir():
+                    need(digest(f)==before[f.relative_to(root).as_posix()],'attachments')
+                installed=u.tree(root)
+                retry=subprocess.run(['cmd','/d','/c','INSTALL.bat'],cwd=trial,input=(str(root)+'\r\n\r\n').encode(),stdout=subprocess.PIPE,timeout=60)
+                need(retry.returncode!=0 and b'STOP' in retry.stdout and installed==u.tree(root) and before==u.tree(saved),'repeat')
+                print('::notice::Повторная установка заблокирована. Копия и вложения совпадают.')
         need(before==u.tree(root),'return')
+        need((previous/'sentinel').read_bytes()==b'previous' and (external/'sentinel').read_bytes()==b'external','old backups')
+        print('::notice::Проверен возврат всех файлов и SQLite без reportlab в venv сервера.')

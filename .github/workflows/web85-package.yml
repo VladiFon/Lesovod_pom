@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   pack:
-    if: github.event.before == 'fb2f2a915a45145ac7336b35d72235fc64e6a29d'
-    runs-on: windows-latest
+    if: github.event.before == '70c5f62ac9115318f3416da4ac87e42f473ad800'
+    runs-on: windows-2022
     timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
@@ -28,11 +28,15 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: python -m pip install --only-binary=":all:" reportlab pypdf pillow python-docx openpyxl fastapi xlrd
+      - run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Output "::notice::$($os.Caption) $($os.Version)"
+      - run: python -m pip install --target offline_libs --no-compile --only-binary=":all:" reportlab pypdf pillow python-docx openpyxl fastapi xlrd
       - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-FIX2-FINAL-b429f06
+          name: Lesovod-Web-Offline-b429f06
           path: package/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
