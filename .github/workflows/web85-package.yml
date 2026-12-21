@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   pack:
-    if: github.event.before == 'edb979a299153fb2a24eb987e7b7376882bf4d06'
+    if: github.event.before == 'fb2f2a915a45145ac7336b35d72235fc64e6a29d'
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -28,11 +28,11 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: python -m pip install --only-binary=":all:" reportlab pypdf pillow
+      - run: python -m pip install --only-binary=":all:" reportlab pypdf pillow python-docx openpyxl fastapi xlrd
       - run: python -B deploy/web85/build_fix.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Lesovod-FIX2-b429f06
+          name: Lesovod-FIX2-FINAL-b429f06
           path: package/
           if-no-files-found: error
           retention-days: 14

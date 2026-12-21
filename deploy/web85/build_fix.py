@@ -19,6 +19,7 @@ def put(f,n):
     dst.parent.mkdir(exist_ok=True,parents=True)
     shutil.copyfile(f,dst)
 put(src/'patch.py','update.py')
+put(src/'sqlite_trial.py','sqlite_trial.py')
 put(src/'FIX2.txt','README_OBNOVLENIE.txt')
 old={}
 for n in git('ls-tree','-r','--name-only',B,'backend/app','backend/legacy','backend/requirements.txt','frontend/public/vendor','frontend/public/abris_tool.html','frontend/public/guide/index.html').decode().splitlines():
@@ -99,7 +100,7 @@ if sys.platform=='win32':
         (root/'deploy').mkdir()
         (root/'deploy/.env').write_text(''.join('LESOVOD_'+k+'='+str(root)+'\n' for k in ['APP_DIR','RESOURCE_DIR','STORAGE_DIR'])+'LESOVOD_DB_PATH='+str(root/'test.db'))
         c=sqlite3.connect(root/'test.db')
-        c.execute('create table delyanka(id integer)')
+        c.execute('create table delyanka(id integer primary key, nazvanie text)')
         c.close()
         subprocess.run([sys.executable,'-m','venv','--system-site-packages','--without-pip',root/'backend/venv'],check=True)
         old['frontend/dist/index.html']=[digest(root/'frontend/dist/index.html')]
@@ -107,6 +108,23 @@ if sys.platform=='win32':
         script=trial/'update.py'
         script.write_text(script.read_text(encoding='utf8').replace('58e4d4a1d9321f48456d28f12eafa21b285f34697f943e90079014b3ec33cc6f',u.hashlib.sha256(b'').hexdigest()),encoding='utf8')
         (trial/'SHA256.txt').write_text(''.join(f'{h}  {n}\n' for n,h in sorted(u.tree(trial).items()) if h and n!='SHA256.txt'),encoding='utf8')
+        marker=root/'backend/app/bots/__init__.py'
+        marker.write_bytes(b'x')
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('trial_module',script)
+        check=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check)
+        def rejected():
+            try:check.preflight(root,old)
+            except RuntimeError:return
+            raise AssertionError('unexpected acceptance')
+        rejected()
+        marker.write_bytes(b'')
+        extra=root/'backend/legacy/__init__.py'
+        extra.touch()
+        rejected()
+        extra.rename(tmp/'outside.py')
+        check.preflight(root,old)
         before=u.tree(root)
         for mode,confirm in [('CHECK',''),('INSTALL','INSTALL85'),('RETURN','RETURN85')]:
             import time
@@ -117,7 +135,7 @@ if sys.platform=='win32':
             output,_=child.communicate((confirm+'\r\n\r\n').encode(),timeout=45)
             result=subprocess.CompletedProcess([],child.returncode,output)
             print('::notice::'+result.stdout.decode('utf8','replace').replace('\n',' ').replace('\r',' ')[:800])
-            need(b'STOP' not in result.stdout,mode)
+            need(b'STOP' not in result.stdout and ('Код и интерфейс совпадают' if mode=='CHECK' else 'Пробная миграция SQLite прошла' if mode=='INSTALL' else 'Прежний каталог восстановлен').encode() in result.stdout,mode)
             if mode=='INSTALL':
                 need(digest(root/'frontend/dist/index.html')==digest(dist/'index.html'),'install')
         need(before==u.tree(root),'return')

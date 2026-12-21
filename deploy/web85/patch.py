@@ -44,7 +44,13 @@ def preflight(root, old):
             if f.is_file() and f.suffix.lower() in ('.py','.js','.css','.pyd'):
                 if folder=='frontend/dist/assets' and f.suffix.lower() in ('.js','.css'):
                     continue
-                need(f.relative_to(root).as_posix() in old, 'Дополнительный файл '+f.name)
+                name=f.relative_to(root).as_posix()
+                if name=='backend/app/bots/__init__.py':
+                    regular(f)
+                    st=f.stat()
+                    need(st.st_nlink==1 and st.st_size==0 and digest(f)=='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855','Недопустимый файл '+name)
+                    continue
+                need(name in old, 'Дополнительный файл '+name)
     for f in (P/'site').rglob('*'):
         if f.is_file():
             name = f.relative_to(P/'site').as_posix()
@@ -76,6 +82,28 @@ def backup(root, dest, db):
         c.execute('select id from delyanka limit 1')
     c.close()
     return original
+
+def rehearse(root, dest, db, python):
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=root.parent,prefix='Fix2-test-') as folder:
+        work=Path(folder)
+        trial=work/'trial.db'
+        shutil.copyfile(dest/db,trial)
+        need(digest(trial)==digest(dest/db),'Ошибка создания тестовой базы')
+        for n in json.loads((P/'baseline.json').read_text()):
+            if n.startswith('backend/') and n.endswith('.py'):
+                out=work/n
+                out.parent.mkdir(parents=True,exist_ok=True)
+                patch=P/'site'/n
+                shutil.copyfile(patch if patch.exists() else dest/n,out)
+        marker=Path('backend/app/bots/__init__.py')
+        if (dest/marker).exists():
+            shutil.copyfile(dest/marker,work/marker)
+        env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','PATH','TEMP','TMP','LANG')}
+        env.update(LESOVOD_DB_PATH=str(trial),LESOVOD_APP_DIR=folder,LESOVOD_STORAGE_DIR=folder,LESOVOD_RESOURCE_DIR=folder)
+        result=subprocess.run([python,'-I','-B','-X','utf8',P/'sqlite_trial.py'],cwd=work,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=300)
+        need(result.returncode==0,'Не прошла пробная миграция SQLite. Программа не заменена.')
+    print('Пробная миграция SQLite прошла дважды на отдельной копии.')
 
 def apply(root):
     for f in sorted((P/'site').rglob('*'),key=lambda x:x.name=='index.html'):
@@ -122,7 +150,7 @@ def main():
         print('Код и интерфейс совпадают. Конфигурация и база не проверялись.')
         return
     db = paths(root)
-    print('Файлы vse85 и пути проверены. Службы и внешние документы проверьте вручную.')
+    print('Файлы 64fab7cf и пути проверены. Службы и внешние документы проверьте вручную.')
     if mode=='install':
         need(not dest.exists() and not record.exists(),'Уже есть резервная копия')
         need(input('Стенд проверен, есть отдельная копия, все службы остановлены. Введите INSTALL85: ')=='INSTALL85','Отмена')
@@ -135,6 +163,8 @@ def main():
         need(python.is_file(),'Нет venv')
         subprocess.run([python,'-I','-B','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)'],check=True)
         subprocess.run([python,'-I','-B','-c','import reportlab,pypdf,PIL'],check=True)
+        rehearse(root,dest,db,python)
+        need(tree(root)==original==tree(dest),'Изменения во время испытания')
         apply(root)
         print('Файлы заменены. Проверьте запуск по инструкции.')
 if __name__=='__main__':
