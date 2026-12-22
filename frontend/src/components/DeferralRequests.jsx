@@ -43,9 +43,15 @@ export default function DeferralRequests({onClose}) {
   const picked=plots.filter(p=>selected.includes(p.id));
   const warnings=picked.filter(p=>p.warnings.length);
   const change=k=>e=>setForm({...form,[k]:e.target.value});
+  const [file,setFile]=useState(null);
+  const [confirmed,setConfirmed]=useState(false);
+  const missing=!picked.length?"Выберите делянки галочками":!form.issued?"Укажите дату заявления":
+    !form.until?"Заполните поле «Отсрочка до»":!form.director.trim()||!form.forester.trim()?"Заполните ФИО директора и лесничего":"";
+  useEffect(()=>{setFile(null);setError("");setConfirmed(false);},[form,selected]);
+  useEffect(()=>()=>{if(file)URL.revokeObjectURL(file.url);},[file]);
   const download=async()=>{
     if(lock.current||!picked.length)return;
-    if(warnings.length&&!window.confirm("Есть неполные данные. Пропуски и неполные итоги останутся пустыми. Продолжить?"))return;
+    if(warnings.length&&!confirmed){setConfirmed(true);return;}
     lock.current=true;
     setBusy(true);
     setError("");
@@ -55,22 +61,37 @@ export default function DeferralRequests({onClose}) {
         body:JSON.stringify({...form,other:form.other||null,ids:selected,fingerprint:data.fingerprint})
       });
       if(!res.ok){
-        const msg=(await res.json()).detail;
-        throw new Error(typeof msg==="string"?msg:"Проверьте даты и данные подписантов.");
+        const msg=(await res.json().catch(()=>({}))).detail;
+        if(res.status===401)throw new Error("Войдите в систему повторно.");
+        throw new Error(typeof msg==="string"?msg:"Ошибка "+res.status+". Не удалось сформировать файл.");
       }
+      const blob=await res.blob();
+      const bytes=new Uint8Array(await blob.slice(0,4).arrayBuffer());
+      if(bytes.join(",")!=="80,75,3,4")throw new Error("Сервер не вернул файл Excel. Обновите страницу.");
       const a=document.createElement("a");
-      a.href=URL.createObjectURL(await res.blob());
+      a.href=URL.createObjectURL(blob);
       a.download="Заявления_"+form.issued+".xlsx";
+      setFile({url:a.href,name:a.download});
+      document.body.appendChild(a);
       a.click();
-      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-    }catch(e){setError(e.message);}
+      a.remove();
+    }catch(e){setError(e instanceof TypeError?"Нет ответа от сервера. Проверьте соединение.":e.message);}
     finally{setBusy(false);lock.current=false;}
   };
   return <Modal open title="Заявки на отсрочку" size="xl" onClose={onClose}
-    footer={editing ? <Button onClick={onClose}>Закрыть</Button> : <><strong className="mr-auto text-sm">Выбрано {picked.length} · БТ {picked.filter(p=>p.group==="БТ").length} · ХТ {picked.filter(p=>p.group==="ХТ").length}</strong>
-      <Button onClick={onClose}>Закрыть</Button>
-      <Button variant="primary" loading={busy} disabled={!picked.length||!form.director.trim()||!form.forester.trim()||!form.until||!form.issued} onClick={download}>Скачать XLSX</Button></>}>
-    {error&&<p role="alert" className="text-error mb-2">{error}</p>}
+    footer={<div className="w-full space-y-2 text-sm">
+      {error&&<div role="alert" className="text-error font-bold">{error}</div>}
+      {data&&!editing&&!error&&<div role="status">
+        {busy?"Формируем заявление…":missing|| (file?
+          <a className="underline text-pine font-bold" href={file.url} download={file.name}>Файл готов. Если загрузка не началась, нажмите здесь</a>
+          :confirmed?"Есть неполные данные. Пропуски и неполные итоги останутся пустыми.":"")}
+      </div>}
+      <div className="flex items-center justify-end gap-2 flex-wrap">
+        {data&&!editing&&<strong className="mr-auto">Выбрано {picked.length} · БТ {picked.filter(p=>p.group==="БТ").length} · ХТ {picked.filter(p=>p.group==="ХТ").length}</strong>}
+        <Button onClick={onClose}>Закрыть</Button>
+        {data&&!editing&&<Button variant="primary" loading={busy} disabled={!!missing||busy} onClick={download}>{confirmed&&!file?"Скачать с пропусками":"Скачать XLSX"}</Button>}
+      </div>
+    </div>}>
     {!data&&!error&&!editing&&"Загрузка…"}
     {config&&editing&&<div className="space-y-4 text-sm">
       <strong>Настройки заявления</strong>
@@ -89,7 +110,7 @@ export default function DeferralRequests({onClose}) {
       <Button variant="primary" loading={busy} disabled={Object.values(draft).some(v=>!v.trim())} onClick={save}>Сохранить и открыть список</Button>
       {data&&<Button onClick={()=>{setEditing(false);setError("");}}>Отмена</Button>}
     </div>}
-    {data&&!editing&&<div className="space-y-3 text-sm">
+    {data&&!editing&&<fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
       <Button onClick={()=>{setDraft(config.values);setEditing(true);setError("");}}>Настройки заявления</Button>
       <p><b>{data.org} · {data.forest}</b> — активные делянки без акта. Формирование заявления не продлевает сроки.</p>
       {!!data.excluded&&<p>Не показано вне подтверждённых границ лесхоза или лесничества: {data.excluded}.</p>}
@@ -119,6 +140,6 @@ export default function DeferralRequests({onClose}) {
           <label key={k}>{label}<input maxLength={100} className={field} type={i<3?"date":"text"} value={form[k]} onChange={change(k)}/></label>)}
       </div>
       {!!warnings.length&&<div className="rounded bg-amber-50 text-amber-900 p-3"><b>Проверьте перед скачиванием</b>{warnings.map(p=><p key={p.id}>{p.ticket||p.nazvanie} — {p.warnings.join("; ")}</p>)}<p>Неполные итоги не рассчитываются.</p></div>}
-    </div>}
+    </fieldset>}
   </Modal>;
 }

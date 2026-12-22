@@ -73,3 +73,37 @@ jobs:
           path: simple/
           retention-days: 30
           if-no-files-found: error
+  download-ui:
+    if: github.event.before == 'e7dd6019fee54cf4f3a9161e31e995100f5e6397'
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - shell: python
+        run: |
+          from pathlib import Path
+          import re, shutil
+          out=Path('../download/frontend/dist')
+          html=Path('dist/index.html').read_text(encoding='utf8')
+          assets=re.findall(r'/assets/(index-[A-Za-z0-9_-]+\.(?:js|css))',html)
+          assert sorted(Path(n).suffix for n in assets)==['.css','.js']
+          (out/'assets').mkdir(parents=True)
+          for n in assets:
+              shutil.copyfile(Path('dist/assets')/n,out/'assets'/n)
+          shutil.copyfile('dist/index.html',out/'index.html')
+          assert 'Скачать с пропусками' in (out/'assets'/next(n for n in assets if n.endswith('.js'))).read_text(encoding='utf8')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lesovod-Excel-Download
+          path: download/
+          if-no-files-found: error
+          retention-days: 30
